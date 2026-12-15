@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Credenciais do MCP do PocketWise (nunca commitar)
+.env.mcp.local

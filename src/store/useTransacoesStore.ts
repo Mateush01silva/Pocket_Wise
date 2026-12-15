@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { format, addMonths, parseISO } from 'date-fns'
 import { calcularDataVencimentoFatura as calcularDataVencimentoFaturaUtil } from '../lib/faturaUtils'
+import { dividirEmParcelas } from '../lib/lancamentoRegras'
+import { hojeLocal } from '../utils/date'
 import type {
   Lancamento,
   CreateLancamentoInput,
@@ -103,7 +105,7 @@ export const useTransacoesStore = create<TransacoesStore>()(
 
         try {
           // Determinar status baseado na forma de pagamento e data
-          const hoje = new Date().toISOString().split('T')[0]
+          const hoje = hojeLocal()
           let status: 'pago' | 'pendente' | 'projetado'
 
           // Cartão de crédito: sempre projetado até pagar a fatura
@@ -153,7 +155,13 @@ export const useTransacoesStore = create<TransacoesStore>()(
 
         try {
           const grupoParcelasId = crypto.randomUUID()
-          const valorParcela = lancamentoData.valor / numeroParcelas
+          // Divide em centavos: a diferença do arredondamento vai para a 1ª
+          // parcela e a soma fica exatamente igual ao total da compra
+          const valoresParcelas = dividirEmParcelas(lancamentoData.valor, numeroParcelas)
+          const valoresOriginais =
+            lancamentoData.valor_original != null
+              ? dividirEmParcelas(lancamentoData.valor_original, numeroParcelas)
+              : null
 
           // Calcular data de vencimento da primeira parcela
           const dataVencimento = get().calcularDataVencimentoFatura(
@@ -175,11 +183,8 @@ export const useTransacoesStore = create<TransacoesStore>()(
 
             parcelas.push({
               ...lancamentoData,
-              valor: valorParcela,
-              valor_original:
-                lancamentoData.valor_original != null
-                  ? lancamentoData.valor_original / numeroParcelas
-                  : lancamentoData.valor_original,
+              valor: valoresParcelas[i - 1],
+              valor_original: valoresOriginais ? valoresOriginais[i - 1] : lancamentoData.valor_original,
               observacao: `Parcela ${i}/${numeroParcelas}${lancamentoData.observacao ? ` - ${lancamentoData.observacao}` : ''}`,
               parcela_atual: i,
               parcela_total: numeroParcelas,
@@ -209,9 +214,10 @@ export const useTransacoesStore = create<TransacoesStore>()(
 
         try {
           const grupoRecorrenciaId = crypto.randomUUID()
-          const transacoes: Lancamento[] = []
+          const transacoes: CreateLancamentoInput[] = []
+          const hoje = hojeLocal()
 
-          // Criar transação para cada mês
+          // Monta uma transação para cada mês
           for (let i = 0; i < numeroMeses; i++) {
             // Calcular data da transação para cada mês
             const dataTransacao = format(
@@ -220,7 +226,6 @@ export const useTransacoesStore = create<TransacoesStore>()(
             )
 
             // Determinar status baseado na data
-            const hoje = new Date().toISOString().split('T')[0]
             let status: 'pago' | 'pendente' | 'projetado'
 
             if (lancamentoData.cartao_id && lancamentoData.forma_pagamento === 'credito') {
@@ -251,14 +256,17 @@ export const useTransacoesStore = create<TransacoesStore>()(
               data_vencimento_fatura: dataVencimentoFatura,
             }
 
-            const { data, error } = await db.lancamentos.create(transacao)
-
-            if (error) throw error
-            if (data) transacoes.push(data)
+            transacoes.push(transacao)
           }
 
+          // Grava todos os meses ATOMICAMENTE (mesma RPC das parcelas): uma
+          // falha no meio não deixa mais a recorrência incompleta
+          const { data, error } = await db.lancamentos.createGrupoParcelas(transacoes)
+
+          if (error) throw error
+
           set((state) => {
-            state.lancamentos.push(...transacoes)
+            state.lancamentos.push(...(data || []))
             state.isLoading = false
           })
         } catch (error) {

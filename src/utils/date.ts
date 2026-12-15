@@ -11,6 +11,15 @@ export function parseLocalDate(dateStr: string): Date {
 }
 
 /**
+ * Data de hoje (YYYY-MM-DD) no fuso do dispositivo.
+ * Não use new Date().toISOString() para isso: ele está em UTC e, à noite no
+ * Brasil (após 21h, UTC-3), já devolve o dia seguinte.
+ */
+export function hojeLocal(): string {
+  return format(new Date(), 'yyyy-MM-dd')
+}
+
+/**
  * Format a date to Brazilian format (DD/MM/YYYY)
  */
 export function formatDate(date: Date | string): string {

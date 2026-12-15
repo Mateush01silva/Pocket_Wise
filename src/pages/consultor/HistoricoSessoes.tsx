@@ -8,6 +8,7 @@ import {
   type CreateSessionNoteInput,
 } from '../../services/consultorModuleService'
 import { cn } from '../../lib/cn'
+import { hojeLocal } from '../../utils/date'
 
 function formatDate(d: string) {
   const [y, m, day] = d.split('-').map(Number)
@@ -35,7 +36,7 @@ function NoteForm({
   onCancel: () => void
   saving: boolean
 }) {
-  const today = new Date().toISOString().split('T')[0]
+  const today = hojeLocal()
   const [form, setForm] = useState<NoteFormData>(
     initial ?? { session_date: today, content: '', next_steps: '' }
   )
