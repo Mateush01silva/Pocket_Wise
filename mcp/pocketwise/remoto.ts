@@ -43,9 +43,18 @@ const lista = (v: string | undefined) =>
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean)
 
-export function configDoAmbiente(env: Record<string, string | undefined> = process.env): ConfigRemoto {
-  const supabaseUrl = env.SUPABASE_URL || env.VITE_SUPABASE_URL
-  const anonKey = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY
+// Injetadas pelo bundle.mjs (valores públicos de .env); ausentes em testes/tsx
+declare const __PW_SUPABASE_URL__: string | undefined
+declare const __PW_SUPABASE_ANON_KEY__: string | undefined
+const PADRAO_URL = typeof __PW_SUPABASE_URL__ !== 'undefined' ? __PW_SUPABASE_URL__ : undefined
+const PADRAO_ANON = typeof __PW_SUPABASE_ANON_KEY__ !== 'undefined' ? __PW_SUPABASE_ANON_KEY__ : undefined
+
+export function configDoAmbiente(
+  env: Record<string, string | undefined> = process.env,
+  padrao: { url?: string; anonKey?: string } = { url: PADRAO_URL, anonKey: PADRAO_ANON },
+): ConfigRemoto {
+  const supabaseUrl = env.SUPABASE_URL || env.VITE_SUPABASE_URL || padrao.url
+  const anonKey = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || padrao.anonKey
   if (!supabaseUrl || !anonKey) {
     throw new Error('Configure VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no ambiente.')
   }
