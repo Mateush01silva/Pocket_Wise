@@ -6,8 +6,11 @@
     },
     "pocketwise": {
       "type": "stdio",
-      "command": "npx",
-      "args": ["tsx", "mcp/pocketwise/server.ts"]
+      "command": "node",
+      "args": [
+        "node_modules/tsx/dist/cli.mjs",
+        "mcp/pocketwise/server.ts"
+      ]
     }
   }
 }

@@ -1,7 +1,12 @@
 # MCP do PocketWise
 
-Servidor MCP (stdio) para o Claude Code consultar e **criar lançamentos**
-no PocketWise com as mesmas regras do app.
+Servidor MCP para o Claude consultar suas finanças, ajudar no planejamento e
+**criar lançamentos** no PocketWise com as mesmas regras do app. Funciona de
+dois jeitos:
+
+- **Remoto** (claude.ai na web, app do celular e Claude Desktop): conector
+  em `https://www.pocketwise.com.br/api/mcp`, com login OAuth pelo próprio app.
+- **Local** (Claude Code no seu computador): servidor stdio com `npm run mcp:login`.
 
 Ele entra no Supabase **como você** (chave pública + seu login), então
 tudo passa pelo RLS: o MCP só vê e grava o que você veria e gravaria no
@@ -14,6 +19,14 @@ app, sempre na **família ativa** (a mesma selecionada no app).
 | `pocketwise_contexto` | Família ativa, categorias e subcategorias, cartões ativos (fechamento, vencimento e portadores) e contas ativas |
 | `pocketwise_buscar_lancamentos` | Busca por período, tipo, categoria, cartão, texto e tag |
 | `pocketwise_criar_lancamento` | Cria o lançamento. **Duas etapas**: primeiro devolve uma prévia, e só grava com `confirmar=true` |
+| `pocketwise_resumo_mes` | Receitas, despesas, saldo e gastos por categoria de um mês (mesma regra de competência dos envelopes) |
+| `pocketwise_evolucao_mensal` | Receitas x despesas dos últimos N meses e as categorias que mais variaram |
+| `pocketwise_faturas_cartoes` | Fatura atual de cada cartão, vencimento e limite usado |
+| `pocketwise_patrimonio` | Saldos das contas e das caixinhas (objetivos) |
+| `pocketwise_assinaturas` | Assinaturas/recorrências ativas e o custo mensal |
+| `pocketwise_orcamento_mes` | Orçamento do mês por categoria: planejado x gasto |
+
+Não há ferramentas para editar ou excluir: isso continua sendo feito no app.
 
 ## Regras replicadas do app
 
@@ -54,7 +67,39 @@ em parcelas), `src/lib/faturaUtils.ts` (fatura) e `src/lib/duplicadosUtils.ts`
   do banco atualiza o saldo quando o lançamento é `pago` e tem conta.
 - **Datas**: "hoje" é calculado no fuso de Brasília.
 
-## Configuração (uma vez)
+## Conector remoto (claude.ai, celular, Desktop)
+
+Arquitetura: a função `api/mcp.js` da Vercel (gerada de `vercel.ts` por
+`npm run mcp:bundle`) recebe o token OAuth emitido pelo **servidor OAuth
+2.1 do Supabase Auth**. O token é o JWT do próprio usuário, então o RLS vale
+igual ao app. Só os e-mails em `MCP_EMAILS_PERMITIDOS` passam; os demais
+recebem 403. A tela de consentimento é `/oauth/consent` e os acessos
+autorizados podem ser revogados em **Configurações → Apps conectados**.
+
+Ativação (uma vez):
+
+1. **Supabase** → Authentication → OAuth Server: ative o servidor, defina o
+   *Authorization path* como `/oauth/consent` (Site URL
+   `https://www.pocketwise.com.br`) e ative **Dynamic Client Registration**.
+2. **Supabase** → Authentication → URL Configuration: inclua
+   `https://www.pocketwise.com.br/**` em *Redirect URLs* (login com Google volta
+   para a tela de consentimento).
+3. **Vercel** → Settings → Environment Variables (Production):
+   `MCP_EMAILS_PERMITIDOS=seu@email.com` (vários separados por vírgula).
+   `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` já existentes são usados.
+4. Faça o deploy (merge na branch de produção).
+5. **claude.ai** → Configurações → Conectores → *Adicionar conector
+   personalizado* → URL `https://www.pocketwise.com.br/api/mcp` → Conectar.
+   Entre no PocketWise e aprove. O conector passa a valer também no app do
+   celular e no Claude Desktop.
+
+Use sempre o endereço com `www`: o domínio sem `www` redireciona, e o
+redirecionamento atrapalha o conector.
+
+Teste rápido (só funciona depois do deploy em produção): `https://www.pocketwise.com.br/.well-known/oauth-protected-resource`
+deve responder um JSON com `authorization_servers`.
+
+## Configuração local (Claude Code, uma vez)
 
 1. Instale as dependências na raiz: `npm install`.
 2. Faça login no terminal, na raiz do repositório:
@@ -96,11 +141,13 @@ arquivo `.env.mcp.local` na raiz, que já está no `.gitignore`, com
 ## Desenvolvimento
 
 ```bash
-npm run mcp:test   # testes da lógica de planejamento + checagem de tipos
+npm run mcp:test   # testes + checagem de tipos + confere se api/mcp.js está atualizado
+npm run mcp:bundle # regera api/mcp.js (função da Vercel) após mudar o MCP
 npm run mcp        # sobe o servidor (stdio) manualmente
 npm run mcp:login  # login (e-mail/senha; --token para Google; --sair)
 ```
 
-A lógica fica em `planejamento.ts` (pura e testada), e o acesso ao banco em
-`server.ts` e `supabase.ts`. Se as regras de lançamento mudarem no app,
+A lógica fica em `planejamento.ts` e `relatorios.ts` (puras e testadas); as
+ferramentas em `ferramentas.ts`, o acesso ao banco em `dados.ts`; o modo
+local em `server.ts`/`supabase.ts` e o remoto em `remoto.ts`/`vercel.ts`. Se as regras de lançamento mudarem no app,
 atualize `planejamento.ts` e os testes junto.

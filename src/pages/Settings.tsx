@@ -47,6 +47,7 @@ import { toast } from 'sonner'
 import { usePossoComprarIA, type PersonalityTone } from '../hooks/usePossoComprarIA'
 import { useAICredits, AI_TOTAL_LIMIT } from '../hooks/useAICredits'
 import { usePushNotifications } from '../hooks/usePushNotifications'
+import { AppsConectadosCard } from '../components/AppsConectadosCard'
 
 export function Settings() {
   const avatarInputRef = useRef<HTMLInputElement>(null)
@@ -978,6 +979,9 @@ export function Settings() {
           </CardContent>
         </Card>
       )}
+
+      {/* Apps conectados (OAuth — ex.: conector do Claude) */}
+      <AppsConectadosCard />
 
       {/* Dados */}
       <Card>

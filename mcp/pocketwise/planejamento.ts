@@ -45,12 +45,15 @@ export interface CartaoCtx {
   dia_vencimento: number
   ativo: boolean
   portadores: Array<{ id: string; nome: string }> | null
+  limite?: number | null
 }
 
 export interface ContaCtx {
   id: string
   nome: string
   ativo: boolean
+  saldo_atual?: number
+  tipo?: string
 }
 
 export interface Contexto {

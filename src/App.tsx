@@ -35,6 +35,7 @@ import {
 import { Caixinhas } from './pages/Caixinhas'
 import { Assinatura } from './pages/Assinatura'
 import { AcceptInvite } from './pages/AcceptInvite'
+import { OAuthConsent } from './pages/OAuthConsent'
 import { ConsultorClientes } from './pages/ConsultorClientes'
 import { AdminRoute } from './components/AdminRoute'
 import { useCategoriasStore, useTransacoesStore, useCartoesStore, useAssinaturasStore, useContasBancariasStore } from './store'
@@ -276,6 +277,8 @@ function AppRoutes() {
           <Route path="/recuperar-senha" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/convite/:token" element={<AcceptInvite />} />
+          {/* Autorização OAuth (ex.: conector do PocketWise no Claude) — faz o login por conta própria */}
+          <Route path="/oauth/consent" element={<OAuthConsent />} />
           <Route path="/app/assinar" element={<Paywall />} />
           <Route path="/suporte" element={<Suporte />} />
 
