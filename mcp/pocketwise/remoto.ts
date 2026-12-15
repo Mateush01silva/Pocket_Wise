@@ -26,7 +26,7 @@ export interface ConfigRemoto {
   anonKey: string
   emailsPermitidos: string[]
   idsPermitidos: string[]
-  /** URL pública do endpoint (ex.: https://pocketwise.com.br/api/mcp); se vazia, deriva do host */
+  /** URL pública do endpoint (ex.: https://www.pocketwise.com.br/api/mcp); se vazia, deriva do host */
   urlPublica?: string
 }
 

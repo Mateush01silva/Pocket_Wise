@@ -5,7 +5,7 @@ Servidor MCP para o Claude consultar suas finanças, ajudar no planejamento e
 dois jeitos:
 
 - **Remoto** (claude.ai na web, app do celular e Claude Desktop): conector
-  em `https://pocketwise.com.br/api/mcp`, com login OAuth pelo próprio app.
+  em `https://www.pocketwise.com.br/api/mcp`, com login OAuth pelo próprio app.
 - **Local** (Claude Code no seu computador): servidor stdio com `npm run mcp:login`.
 
 Ele entra no Supabase **como você** (chave pública + seu login), então
@@ -80,20 +80,23 @@ Ativação (uma vez):
 
 1. **Supabase** → Authentication → OAuth Server: ative o servidor, defina o
    *Authorization path* como `/oauth/consent` (Site URL
-   `https://pocketwise.com.br`) e ative **Dynamic Client Registration**.
+   `https://www.pocketwise.com.br`) e ative **Dynamic Client Registration**.
 2. **Supabase** → Authentication → URL Configuration: inclua
-   `https://pocketwise.com.br/**` em *Redirect URLs* (login com Google volta
+   `https://www.pocketwise.com.br/**` em *Redirect URLs* (login com Google volta
    para a tela de consentimento).
 3. **Vercel** → Settings → Environment Variables (Production):
    `MCP_EMAILS_PERMITIDOS=seu@email.com` (vários separados por vírgula).
    `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` já existentes são usados.
 4. Faça o deploy (merge na branch de produção).
 5. **claude.ai** → Configurações → Conectores → *Adicionar conector
-   personalizado* → URL `https://pocketwise.com.br/api/mcp` → Conectar.
+   personalizado* → URL `https://www.pocketwise.com.br/api/mcp` → Conectar.
    Entre no PocketWise e aprove. O conector passa a valer também no app do
    celular e no Claude Desktop.
 
-Teste rápido: `https://pocketwise.com.br/.well-known/oauth-protected-resource`
+Use sempre o endereço com `www`: o domínio sem `www` redireciona, e o
+redirecionamento atrapalha o conector.
+
+Teste rápido (só funciona depois do deploy em produção): `https://www.pocketwise.com.br/.well-known/oauth-protected-resource`
 deve responder um JSON com `authorization_servers`.
 
 ## Configuração local (Claude Code, uma vez)
