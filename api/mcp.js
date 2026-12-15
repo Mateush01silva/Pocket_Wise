@@ -1148,9 +1148,11 @@ ${formatarOrcamento(orc, budgets, lancs, ctx.categorias, anoMes)}`
 
 // mcp/pocketwise/remoto.ts
 var lista = (v) => (v ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-function configDoAmbiente(env = process.env) {
-  const supabaseUrl = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
-  const anonKey = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY;
+var PADRAO_URL = true ? "https://ryqlnvtnlvriiuepheap.supabase.co" : void 0;
+var PADRAO_ANON = true ? "sb_publishable_HuS7Ed76NSWhvIBD1wHASA_rXAUYVV0" : void 0;
+function configDoAmbiente(env = process.env, padrao = { url: PADRAO_URL, anonKey: PADRAO_ANON }) {
+  const supabaseUrl = env.SUPABASE_URL || env.VITE_SUPABASE_URL || padrao.url;
+  const anonKey = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || padrao.anonKey;
   if (!supabaseUrl || !anonKey) {
     throw new Error("Configure VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no ambiente.");
   }
