@@ -11,6 +11,7 @@ npm install          # dependências
 npm run dev          # Vite dev server
 npm run build        # tsc -b && vite build  (use para checar tipos)
 npm run lint         # ESLint
+npm run mcp:test     # testes do MCP pocketwise (mcp/pocketwise)
 ```
 
 Não há suíte de testes automatizados: valide mudanças com `npm run build`
@@ -115,3 +116,16 @@ dados financeiros reais de usuários:
   precisar de dados, filtre pela conta demo e use agregados.
 - Nunca remova `read_only=true`. Mudanças de schema são feitas por arquivo
   de migration, aplicado pelo usuário.
+
+### MCP próprio `pocketwise` (mcp/pocketwise/)
+
+Cria e consulta lançamentos **como o usuário logado** (RLS, família ativa),
+com as mesmas regras do app. Detalhes em `mcp/pocketwise/README.md`.
+- Para lançar: `pocketwise_contexto` → `pocketwise_criar_lancamento` sem
+  `confirmar` (prévia) → mostrar a prévia ao usuário → repetir com
+  `confirmar=true`. Nunca use `ignorar_duplicados=true` sem o usuário pedir.
+- Se faltar informação (forma de pagamento, cartão, portador, conta), pergunte.
+- **Ao mudar regras de lançamento no app** (`TransactionModal.tsx`,
+  `useTransacoesStore.ts`, `faturaUtils.ts`, RPC `criar_grupo_parcelas`),
+  atualize `mcp/pocketwise/planejamento.ts` e seus testes
+  (`npm run mcp:test`) para os dois não divergirem.
