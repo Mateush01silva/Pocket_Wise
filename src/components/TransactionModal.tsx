@@ -13,6 +13,8 @@ import {
 } from '../lib/duplicadosUtils'
 import type { CreateLancamentoInput, Lancamento } from '../types'
 import { format } from 'date-fns'
+import { statusPadraoLancamento } from '../lib/lancamentoRegras'
+import { hojeLocal } from '../utils/date'
 
 // Nova despesa nasce como compra no crédito (status 'projetado') quando o
 // usuário tem cartão ativo — a maioria dos gastos é no cartão, então só
@@ -540,7 +542,22 @@ export function TransactionModal({ isOpen, onClose, editingLancamento, initialDa
             type="date"
             label="Data *"
             value={formData.data}
-            onChange={(e) => setFormData({ ...formData, data: e.target.value })}
+            onChange={(e) => {
+              const novaData = e.target.value
+              setFormData((f) => {
+                // Na criação, o status acompanha a data enquanto o usuário
+                // não escolher outro: data futura → 'pendente', hoje/passado
+                // → 'pago' (crédito segue 'projetado'). Na edição não mexe,
+                // para não alterar o saldo de um lançamento existente.
+                const hoje = hojeLocal()
+                const statusAuto = !editingLancamento && f.status === statusPadraoLancamento(f.forma_pagamento, f.data, hoje)
+                return {
+                  ...f,
+                  data: novaData,
+                  status: statusAuto ? statusPadraoLancamento(f.forma_pagamento, novaData, hoje) : f.status,
+                }
+              })
+            }}
             required
           />
         </div>
@@ -654,13 +671,13 @@ export function TransactionModal({ isOpen, onClose, editingLancamento, initialDa
               portador_id: undefined,
               conta_id: undefined,
               // Auto-setar status para 'projetado' quando for crédito; ao
-              // sair do crédito, volta para 'pago' (não faz sentido manter
-              // 'projetado' em dinheiro/PIX/débito)
+              // sair do crédito, segue a data ('pago' até hoje, 'pendente'
+              // se futura) — não faz sentido manter 'projetado' fora do crédito
               status:
                 novaForma === 'credito'
                   ? 'projetado'
                   : formData.status === 'projetado'
-                  ? 'pago'
+                  ? statusPadraoLancamento(novaForma, formData.data, hojeLocal())
                   : formData.status,
             })
           }}

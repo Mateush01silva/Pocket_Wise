@@ -13,6 +13,8 @@ import { PeriodFilter, type PeriodFilterValue } from '../components/PeriodFilter
 import { formatarMoeda } from '../lib/moedas'
 import { BulkTagModal } from '../components/BulkTagModal'
 import { encontrarLancamentosParecidos, montarMensagemDuplicados } from '../lib/duplicadosUtils'
+import { statusPadraoLancamento } from '../lib/lancamentoRegras'
+import { hojeLocal } from '../utils/date'
 import { format, startOfMonth, endOfMonth, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import type { Lancamento, CreateLancamentoInput, PaymentMethod, LancamentoStatus, TransactionType } from '../types'
@@ -1245,7 +1247,20 @@ export function Transactions() {
                       <input
                         type="date"
                         value={quickRow.data}
-                        onChange={(e) => setQuickRow((p) => ({ ...p, data: e.target.value }))}
+                        onChange={(e) => {
+                          const novaData = e.target.value
+                          setQuickRow((p) => {
+                            // Status acompanha a data enquanto não for escolhido
+                            // manualmente (data futura → 'pendente')
+                            const hoje = hojeLocal()
+                            const statusAuto = p.status === statusPadraoLancamento(p.forma_pagamento, p.data, hoje)
+                            return {
+                              ...p,
+                              data: novaData,
+                              status: statusAuto ? statusPadraoLancamento(p.forma_pagamento, novaData, hoje) : p.status,
+                            }
+                          })
+                        }}
                         className="w-full px-2 py-1.5 bg-dark-800 border border-dark-600 rounded text-sm text-gray-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
                       />
                     </td>
@@ -1292,12 +1307,12 @@ export function Transactions() {
                             cartao_id: '',
                             conta_id: '',
                             // Crédito nasce 'projetado'; ao sair do crédito,
-                            // volta para 'pago' (mesmo comportamento do modal)
+                            // segue a data (mesmo comportamento do modal)
                             status:
                               novaForma === 'credito'
                                 ? 'projetado'
                                 : p.status === 'projetado'
-                                ? 'pago'
+                                ? statusPadraoLancamento(novaForma, p.data, hojeLocal())
                                 : p.status,
                           }))
                         }}

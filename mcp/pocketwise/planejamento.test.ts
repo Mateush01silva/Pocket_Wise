@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { dividirEmParcelas, statusPadraoLancamento } from '../../src/lib/lancamentoRegras'
 import { planejarLancamento, ErroValidacao, hojeBrasil, type Contexto, type PedidoLancamento } from './planejamento'
 
 const ctx: Contexto = {
@@ -126,7 +127,7 @@ test('parcelado: n parcelas projetadas, fatura mês a mês, observação e grupo
   })
   assert.equal(modo, 'parcelado')
   assert.equal(linhas.length, 3)
-  assert.deepEqual(linhas.map((l) => l.valor), [33.33, 33.33, 33.33])
+  assert.deepEqual(linhas.map((l) => l.valor), [33.34, 33.33, 33.33])
   assert.deepEqual(linhas.map((l) => l.status), ['projetado', 'projetado', 'projetado'])
   assert.deepEqual(linhas.map((l) => l.data), ['2026-12-20', '2026-12-20', '2026-12-20'])
   assert.deepEqual(linhas.map((l) => l.data_vencimento_fatura), ['2027-01-10', '2027-02-10', '2027-03-10'])
@@ -134,7 +135,6 @@ test('parcelado: n parcelas projetadas, fatura mês a mês, observação e grupo
   assert.deepEqual(linhas.map((l) => [l.parcela_atual, l.parcela_total]), [[1, 3], [2, 3], [3, 3]])
   assert.equal(new Set(linhas.map((l) => l.grupo_parcelas_id)).size, 1)
   assert.ok(linhas.every((l) => l.portador_id === 'p1'))
-  assert.ok(avisos.some((a) => /Arredondamento/.test(a)))
   assert.ok(avisos.some((a) => /status informado foi ignorado/.test(a)))
 })
 
@@ -201,4 +201,23 @@ test('validações gerais: data, valor, tags', () => {
 test('hojeBrasil usa o fuso de Brasília', () => {
   // 01:00 UTC de 16/12 ainda é 15/12 em Brasília (UTC-3)
   assert.equal(hojeBrasil(new Date('2026-12-16T01:00:00Z')), '2026-12-15')
+})
+
+test('dividirEmParcelas (app): soma exata, diferença na 1ª parcela', () => {
+  assert.deepEqual(dividirEmParcelas(100, 3), [33.34, 33.33, 33.33])
+  assert.deepEqual(dividirEmParcelas(10, 4), [2.5, 2.5, 2.5, 2.5])
+  assert.deepEqual(dividirEmParcelas(0.05, 3), [0.03, 0.01, 0.01])
+  assert.deepEqual(dividirEmParcelas(99.9, 1), [99.9])
+  for (const [total, n] of [[1234.56, 7], [3000, 24], [19.99, 11], [0.1 + 0.2, 2]] as const) {
+    const partes = dividirEmParcelas(total, n)
+    assert.equal(partes.length, n)
+    assert.equal(Math.round(partes.reduce((a, b) => a + b, 0) * 100), Math.round(total * 100))
+  }
+})
+
+test('statusPadraoLancamento (app): crédito projetado; demais pela data', () => {
+  assert.equal(statusPadraoLancamento('credito', '2030-01-01', HOJE), 'projetado')
+  assert.equal(statusPadraoLancamento('pix', HOJE, HOJE), 'pago')
+  assert.equal(statusPadraoLancamento('boleto', '2026-12-16', HOJE), 'pendente')
+  assert.equal(statusPadraoLancamento('dinheiro', '2026-01-01', HOJE), 'pago')
 })

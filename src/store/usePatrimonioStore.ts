@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { immer } from 'zustand/middleware/immer'
+import { hojeLocal } from '../utils/date'
 
 export interface Patrimonio {
   id: string
@@ -116,7 +117,7 @@ export const usePatrimonioStore = create<PatrimonioStore>()(
         set({ isLoading: true, error: null })
 
         try {
-          const hoje = new Date().toISOString().split('T')[0] // YYYY-MM-DD
+          const hoje = hojeLocal() // YYYY-MM-DD
 
           const novoPatrimonio: Patrimonio = {
             id: crypto.randomUUID(),

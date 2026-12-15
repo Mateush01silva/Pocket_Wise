@@ -3,8 +3,9 @@
  * como o próprio usuário, então todo acesso passa pelo RLS — o MCP só vê e
  * grava o que o usuário veria/gravaria no app.
  *
- * Credenciais (nunca commitadas) vêm de `.env.mcp.local` na raiz do repo
- * ou de variáveis de ambiente:
+ * Login: `npm run mcp:login` (recomendado — a senha não fica salva). Como
+ * alternativa, credenciais em `.env.mcp.local` na raiz (nunca commitado) ou
+ * em variáveis de ambiente:
  *   POCKETWISE_EMAIL + POCKETWISE_PASSWORD   (login com e-mail e senha), ou
  *   POCKETWISE_REFRESH_TOKEN                 (para quem entra com Google)
  * A sessão é salva em ~/.config/pocketwise-mcp/session.json (permissão 600)
@@ -101,7 +102,7 @@ export async function garantirSessao(): Promise<Usuario> {
     return { id: ref.user.id, email: ref.user.email ?? null }
   }
   throw new Error(
-    'MCP do PocketWise sem login. Crie o arquivo .env.mcp.local na raiz do repositório com ' +
-      'POCKETWISE_EMAIL e POCKETWISE_PASSWORD, ou POCKETWISE_REFRESH_TOKEN (veja mcp/pocketwise/README.md).'
+    'MCP do PocketWise sem login. No terminal, na raiz do repositório, rode: npm run mcp:login ' +
+      '(ou crie .env.mcp.local com POCKETWISE_EMAIL/POCKETWISE_PASSWORD — veja mcp/pocketwise/README.md).'
   )
 }

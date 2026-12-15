@@ -83,6 +83,8 @@ Vocabulário do domínio: `lancamentos` (transações), `categorias`, `cartoes`
   criar uma, diga ao usuário qual arquivo aplicar.
 
 ### Datas, moeda e idioma
+- "Hoje" em `YYYY-MM-DD`: use `hojeLocal()` de `src/utils/date.ts`. Nunca
+  `new Date().toISOString().split('T')[0]` — é UTC e após 21h já é amanhã.
 - Datas `YYYY-MM-DD` devem ser lidas com `parseLocalDate()` de
   `src/utils/date.ts` — `new Date('YYYY-MM-DD')` gera bug de D-1 no Brasil (UTC-3).
 - Formate valores com `formatCurrency()` de `src/utils/currency.ts` (BRL).
@@ -90,6 +92,10 @@ Vocabulário do domínio: `lancamentos` (transações), `categorias`, `cartoes`
 
 ### Código
 - Regras de cálculo ficam em `src/lib/` (funções puras), não dentro de componentes.
+- Regras de lançamento: `src/lib/lancamentoRegras.ts` (`statusPadraoLancamento`,
+  `dividirEmParcelas` — nunca divida valor por N direto, perde centavos) e
+  `src/lib/faturaUtils.ts`. Grupos (parcelas e recorrências) são gravados de
+  forma atômica via `db.lancamentos.createGrupoParcelas` (RPC).
 - Reutilize os componentes de `src/components/ui/` (Button, Card, Modal,
   Input, Select, CurrencyInput, ConfirmDialog, Tabs).
 - Feedback ao usuário via `toast` do Sonner.
@@ -121,11 +127,14 @@ dados financeiros reais de usuários:
 
 Cria e consulta lançamentos **como o usuário logado** (RLS, família ativa),
 com as mesmas regras do app. Detalhes em `mcp/pocketwise/README.md`.
+Login: `npm run mcp:login` (a senha não é salva). Se uma ferramenta disser
+"sem login", peça ao usuário para rodar esse comando no terminal.
 - Para lançar: `pocketwise_contexto` → `pocketwise_criar_lancamento` sem
   `confirmar` (prévia) → mostrar a prévia ao usuário → repetir com
   `confirmar=true`. Nunca use `ignorar_duplicados=true` sem o usuário pedir.
 - Se faltar informação (forma de pagamento, cartão, portador, conta), pergunte.
 - **Ao mudar regras de lançamento no app** (`TransactionModal.tsx`,
-  `useTransacoesStore.ts`, `faturaUtils.ts`, RPC `criar_grupo_parcelas`),
+  `useTransacoesStore.ts`, `lancamentoRegras.ts`, `faturaUtils.ts`, RPC
+  `criar_grupo_parcelas`),
   atualize `mcp/pocketwise/planejamento.ts` e seus testes
   (`npm run mcp:test`) para os dois não divergirem.

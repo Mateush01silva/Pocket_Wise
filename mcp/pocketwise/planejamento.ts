@@ -9,6 +9,7 @@
 import { addMonths, format, isValid, parseISO } from 'date-fns'
 import { calcularDataVencimentoFatura } from '../../src/lib/faturaUtils'
 import { MOEDAS } from '../../src/lib/moedas'
+import { dividirEmParcelas, statusPadraoLancamento } from '../../src/lib/lancamentoRegras'
 
 export type TipoLancamento = 'despesa' | 'receita'
 export type FormaPagamento = 'dinheiro' | 'debito' | 'credito' | 'pix' | 'transferencia' | 'boleto'
@@ -394,18 +395,14 @@ export function planejarLancamento(
     }
     const grupoId = novoId()
     const primeiroVencimento = calcularDataVencimentoFatura(pedido.data, cartao!)
-    const valorParcela = arredondar2(valor / parcelas)
-    const somaParcelas = arredondar2(valorParcela * parcelas)
-    if (somaParcelas !== arredondar2(valor)) {
-      avisos.push(
-        `Arredondamento: ${parcelas} × R$ ${valorParcela.toFixed(2)} = R$ ${somaParcelas.toFixed(2)} (o app divide igualmente e o banco guarda centavos).`
-      )
-    }
+    // Mesma divisão do app: centavos de diferença vão para a 1ª parcela
+    const valores = dividirEmParcelas(valor, parcelas)
+    const originais = valorOriginal != null ? dividirEmParcelas(valorOriginal, parcelas) : null
     for (let i = 1; i <= parcelas; i++) {
       linhas.push({
         ...base,
-        valor: valorParcela,
-        valor_original: valorOriginal != null ? arredondar2(valorOriginal / parcelas) : null,
+        valor: valores[i - 1],
+        valor_original: originais ? originais[i - 1] : null,
         data: pedido.data,
         observacao: `Parcela ${i}/${parcelas}${observacao ? ` - ${observacao}` : ''}`,
         status: 'projetado',
@@ -418,7 +415,7 @@ export function planejarLancamento(
   } else {
     // Simples (useTransacoesStore.createLancamento)
     modo = 'simples'
-    const statusAuto: StatusLancamento = ehCredito ? 'projetado' : pedido.data <= hoje ? 'pago' : 'pendente'
+    const statusAuto: StatusLancamento = statusPadraoLancamento(forma, pedido.data, hoje)
     linhas.push({
       ...base,
       valor,
