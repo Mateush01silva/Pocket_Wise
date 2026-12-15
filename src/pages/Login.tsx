@@ -5,6 +5,11 @@ import { Eye, EyeOff, AlertCircle, Headphones } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { toast } from 'sonner'
 
+// Só aceita destinos internos (evita redirecionar para outro site via ?redirect=)
+function destinoSeguro(redirect: string | null): string {
+  return redirect && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/app'
+}
+
 export function Login() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -13,7 +18,7 @@ export function Login() {
   // Se o usuário já está logado, redirecionar diretamente para o app
   useEffect(() => {
     if (!loading && user) {
-      const redirectTo = searchParams.get('redirect') || '/app'
+      const redirectTo = destinoSeguro(searchParams.get('redirect'))
       navigate(redirectTo, { replace: true })
     }
   }, [user, loading, navigate, searchParams])
@@ -30,7 +35,8 @@ export function Login() {
     setError('')
     setIsGoogleLoading(true)
     try {
-      await signInWithGoogle()
+      // Volta para o destino pedido (ex.: tela de autorização OAuth)
+      await signInWithGoogle(destinoSeguro(searchParams.get('redirect')))
       // Não chega aqui — o navegador redireciona para o Google
     } catch (err: any) {
       setError('Erro ao autenticar com Google. Tente novamente.')
@@ -50,7 +56,7 @@ export function Login() {
     setIsLoading(true)
     try {
       await signIn(email, password)
-      const redirectTo = searchParams.get('redirect') || '/app'
+      const redirectTo = destinoSeguro(searchParams.get('redirect'))
       navigate(redirectTo, { replace: true })
       setTimeout(() => {
         toast.success('Login realizado com sucesso!')

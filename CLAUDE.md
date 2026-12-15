@@ -133,6 +133,9 @@ Login: `npm run mcp:login` (a senha não é salva). Se uma ferramenta disser
   `confirmar` (prévia) → mostrar a prévia ao usuário → repetir com
   `confirmar=true`. Nunca use `ignorar_duplicados=true` sem o usuário pedir.
 - Se faltar informação (forma de pagamento, cartão, portador, conta), pergunte.
+- Também roda **remoto** (conector do claude.ai em `/api/mcp`, OAuth do
+  Supabase, allowlist `MCP_EMAILS_PERMITIDOS`). `api/mcp.js` é gerado:
+  depois de mudar arquivos de `mcp/pocketwise/`, rode `npm run mcp:bundle`.
 - **Ao mudar regras de lançamento no app** (`TransactionModal.tsx`,
   `useTransacoesStore.ts`, `lancamentoRegras.ts`, `faturaUtils.ts`, RPC
   `criar_grupo_parcelas`),

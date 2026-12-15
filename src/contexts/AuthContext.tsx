@@ -43,7 +43,7 @@ interface AuthContextType {
   refreshSubscription: () => Promise<Subscription | null>
   signIn: (email: string, password: string) => Promise<void>
   signUp: (email: string, password: string, name: string) => Promise<void>
-  signInWithGoogle: () => Promise<void>
+  signInWithGoogle: (redirectPath?: string) => Promise<void>
   signOut: () => Promise<void>
   resetPassword: (email: string) => Promise<void>
   hasAccess: () => boolean
@@ -295,12 +295,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null
   }
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (redirectPath = '/app') => {
     if (!supabase) throw new Error('Supabase not configured')
+    // Só caminhos internos; o Supabase só aceita URLs da lista de Redirect URLs
+    const caminho = redirectPath.startsWith('/') && !redirectPath.startsWith('//') ? redirectPath : '/app'
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/app`,
+        redirectTo: `${window.location.origin}${caminho}`,
       },
     })
     if (error) throw error
