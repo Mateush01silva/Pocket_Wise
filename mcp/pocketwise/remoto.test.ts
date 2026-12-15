@@ -87,15 +87,17 @@ test('permitido: initialize e tools/list funcionam (sem estado)', async () => {
     'pocketwise_buscar_lancamentos',
     'pocketwise_contexto',
     'pocketwise_criar_lancamento',
+    'pocketwise_editar_lancamento',
     'pocketwise_evolucao_mensal',
     'pocketwise_faturas_cartoes',
     'pocketwise_orcamento_mes',
     'pocketwise_patrimonio',
     'pocketwise_resumo_mes',
   ])
-  // Só a criação de lançamento escreve
-  const escrita = lista.result.tools.filter((t) => !t.annotations?.readOnlyHint).map((t) => t.name)
-  assert.deepEqual(escrita, ['pocketwise_criar_lancamento'])
+  // Só criar e editar escrevem; não existe ferramenta de exclusão
+  const escrita = lista.result.tools.filter((t) => !t.annotations?.readOnlyHint).map((t) => t.name).sort()
+  assert.deepEqual(escrita, ['pocketwise_criar_lancamento', 'pocketwise_editar_lancamento'])
+  assert.ok(!nomes.some((n) => /exclu|delet|remov|apag/.test(n)))
   assert.equal(r2.headers.get('access-control-allow-origin'), '*')
 })
 

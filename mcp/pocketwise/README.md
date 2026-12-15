@@ -19,6 +19,7 @@ app, sempre na **família ativa** (a mesma selecionada no app).
 | `pocketwise_contexto` | Família ativa, categorias e subcategorias, cartões ativos (fechamento, vencimento e portadores) e contas ativas |
 | `pocketwise_buscar_lancamentos` | Busca por período, tipo, categoria, cartão, texto e tag |
 | `pocketwise_criar_lancamento` | Cria o lançamento. **Duas etapas**: primeiro devolve uma prévia, e só grava com `confirmar=true` |
+| `pocketwise_editar_lancamento` | Ajusta **um** lançamento (valor, status, data, descrição, categoria, conta, portador, tags). Também em duas etapas: prévia com "antes → depois" e efeito no saldo, depois `confirmar=true` |
 | `pocketwise_resumo_mes` | Receitas, despesas, saldo e gastos por categoria de um mês (mesma regra de competência dos envelopes) |
 | `pocketwise_evolucao_mensal` | Receitas x despesas dos últimos N meses e as categorias que mais variaram |
 | `pocketwise_faturas_cartoes` | Fatura atual de cada cartão, vencimento e limite usado |
@@ -26,7 +27,13 @@ app, sempre na **família ativa** (a mesma selecionada no app).
 | `pocketwise_assinaturas` | Assinaturas/recorrências ativas e o custo mensal |
 | `pocketwise_orcamento_mes` | Orçamento do mês por categoria: planejado x gasto |
 
-Não há ferramentas para editar ou excluir: isso continua sendo feito no app.
+Não há ferramenta de **exclusão**: excluir continua sendo feito no app.
+
+Regras da edição (`edicao.ts`): não muda tipo, forma de pagamento, cartão
+nem nº de parcelas (faça no app); mudar a data de compra no crédito recalcula
+a fatura mantendo o deslocamento da parcela; em parcelas/recorrências altera
+só o lançamento escolhido; em moeda estrangeira, ajustar o valor em R$
+recalcula a cotação. O saldo das contas é ajustado pelo trigger do banco.
 
 ## Regras replicadas do app
 

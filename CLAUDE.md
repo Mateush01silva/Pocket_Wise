@@ -132,6 +132,9 @@ Login: `npm run mcp:login` (a senha não é salva). Se uma ferramenta disser
 - Para lançar: `pocketwise_contexto` → `pocketwise_criar_lancamento` sem
   `confirmar` (prévia) → mostrar a prévia ao usuário → repetir com
   `confirmar=true`. Nunca use `ignorar_duplicados=true` sem o usuário pedir.
+- Para ajustar: `pocketwise_buscar_lancamentos` (pegar o id) →
+  `pocketwise_editar_lancamento` (prévia → `confirmar=true`). Não há exclusão
+  pelo MCP, de propósito.
 - Se faltar informação (forma de pagamento, cartão, portador, conta), pergunte.
 - Também roda **remoto** (conector do claude.ai em `/api/mcp`, OAuth do
   Supabase, allowlist `MCP_EMAILS_PERMITIDOS`). `api/mcp.js` é gerado:
@@ -139,5 +142,5 @@ Login: `npm run mcp:login` (a senha não é salva). Se uma ferramenta disser
 - **Ao mudar regras de lançamento no app** (`TransactionModal.tsx`,
   `useTransacoesStore.ts`, `lancamentoRegras.ts`, `faturaUtils.ts`, RPC
   `criar_grupo_parcelas`),
-  atualize `mcp/pocketwise/planejamento.ts` e seus testes
+  atualize `mcp/pocketwise/planejamento.ts` / `edicao.ts` e seus testes
   (`npm run mcp:test`) para os dois não divergirem.
