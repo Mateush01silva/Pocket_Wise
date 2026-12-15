@@ -9,7 +9,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { format, parseISO, subDays } from 'date-fns'
 import { encontrarLancamentosParecidos, descreverLancamento } from '../../src/lib/duplicadosUtils'
-import type { CategoriaBudget, Lancamento } from '../../src/types'
+import type { Lancamento } from '../../src/types'
 import {
   carregarContexto,
   creditoEmAberto,
@@ -17,9 +17,21 @@ import {
   lancamentosDoPeriodo,
   type Sessao,
 } from './dados'
-import { descreverEdicao, planejarEdicao, type LancamentoAtual, type PedidoEdicao } from './edicao'
+import {
+  ESCOPOS,
+  descreverEdicao,
+  descreverEdicaoGrupo,
+  planejarEdicao,
+  planejarEdicaoGrupo,
+  type EscopoEdicao,
+  type LancamentoAtual,
+  type PedidoEdicao,
+} from './edicao'
+import { erro, executar, texto } from './resposta'
+import { registrarFerramentasOrcamento } from './ferramentasOrcamento'
 import {
   ErroValidacao,
+  type Contexto,
   FORMAS_PAGAMENTO,
   MAX_MESES_RECORRENCIA,
   MAX_PARCELAS,
@@ -36,7 +48,6 @@ import {
   formatarAssinaturas,
   formatarEvolucao,
   formatarFaturas,
-  formatarOrcamento,
   formatarPatrimonio,
   formatarResumoMes,
   limitesMeses,
@@ -44,39 +55,27 @@ import {
   resumoMes,
   type AssinaturaResumo,
   type CaixinhaResumo,
-  type OrcamentoResumo,
 } from './relatorios'
 
 export type ObterSessao = () => Promise<Sessao>
 
 export const INSTRUCOES_SERVIDOR =
   'Ferramentas do PocketWise: finanças da família ativa do usuário (pt-BR, valores em R$). ' +
-  'Para análises e conselhos, consulte os dados antes de opinar (pocketwise_resumo_mes, pocketwise_evolucao_mensal, ' +
-  'pocketwise_faturas_cartoes, pocketwise_patrimonio, pocketwise_assinaturas, pocketwise_orcamento_mes) e baseie-se nos números. ' +
-  'Antes de lançar, use pocketwise_contexto para conhecer categorias, cartões (com portadores) e contas. ' +
-  'pocketwise_criar_lancamento funciona em duas etapas: primeiro chame SEM confirmar para obter a prévia, ' +
-  'mostre-a ao usuário e só então chame com confirmar=true. Nunca confirme possíveis duplicados sem o usuário pedir. ' +
-  'Para ajustar um lançamento (ex.: valor real ao marcar como pago), ache o id com pocketwise_buscar_lancamentos e use ' +
-  'pocketwise_editar_lancamento, também em duas etapas (prévia → confirmar=true). Excluir lançamentos não é possível por aqui: ' +
-  'oriente o usuário a fazer no app. ' +
-  'Se faltar informação (forma de pagamento, cartão, conta, categoria), pergunte em vez de supor.'
-
-// ---------------------------------------------------------------------------
-// Helpers de resposta
-// ---------------------------------------------------------------------------
-
-const texto = (t: string) => ({ content: [{ type: 'text' as const, text: t }] })
-const erro = (t: string) => ({ content: [{ type: 'text' as const, text: t }], isError: true })
-
-async function executar(fn: () => Promise<ReturnType<typeof texto>>) {
-  try {
-    return await fn()
-  } catch (e) {
-    if (e instanceof ErroValidacao) return erro(`Não foi possível concluir: ${e.message}`)
-    console.error('[pocketwise-mcp]', e)
-    return erro(e instanceof Error ? e.message : String(e))
-  }
-}
+  'ANÁLISE: consulte os dados antes de opinar (pocketwise_resumo_mes, pocketwise_evolucao_mensal, pocketwise_faturas_cartoes, ' +
+  'pocketwise_patrimonio, pocketwise_assinaturas, pocketwise_orcamento_mes) e baseie-se nos números. ' +
+  'ORÇAMENTO: antes de sugerir valores de envelope, consulte pocketwise_media_gastos_categoria (prefira a mediana; ' +
+  'use excluir_outliers ou excluir_lancamentos para gastos pontuais, como quitações) e, para meses futuros, ' +
+  'pocketwise_projecao_mes (parcelas, recorrências e assinaturas já comprometidas). Para montar o orçamento: ' +
+  'pocketwise_definir_receita_prevista primeiro, depois pocketwise_definir_orcamento (envelopes), pocketwise_definir_meta_poupanca ' +
+  'ou pocketwise_copiar_orcamento. O app só orça categorias principais e não aceita orçamento desbalanceado ' +
+  '(receitas previstas + caixinhas ≥ despesas + poupança). ' +
+  'LANÇAMENTOS: antes de lançar, use pocketwise_contexto (categorias, cartões com portadores e contas). ' +
+  'Para ajustar um lançamento, ache o id com pocketwise_buscar_lancamentos e use pocketwise_editar_lancamento ' +
+  '(em parcelas/recorrências, escopo "este_e_proximos" ou "todos_do_grupo"). Excluir lançamentos não é possível ' +
+  'por aqui: oriente o usuário a fazer no app. ' +
+  'TODA ferramenta que grava funciona em duas etapas: chame SEM confirmar para obter a prévia (antes → depois), ' +
+  'mostre-a ao usuário e só então repita com confirmar=true. Nunca confirme possíveis duplicados sem o usuário pedir. ' +
+  'Se faltar informação (forma de pagamento, cartão, conta, categoria, meses), pergunte em vez de supor.'
 
 const LEITURA = { readOnlyHint: true, openWorldHint: false } as const
 const mesSchema = z
@@ -340,7 +339,9 @@ export function registrarFerramentas(server: McpServer, obterSessao: ObterSessao
         'Ajusta UM lançamento existente (pegue o id em pocketwise_buscar_lancamentos). DUAS ETAPAS: sem confirmar=true só ' +
         'devolve a prévia (antes → depois, efeito no saldo); mostre ao usuário e chame de novo com confirmar=true. ' +
         'Informe só os campos que mudam. Uso típico: lançamento pendente que foi pago com valor diferente → valor + status "pago". ' +
-        'Mudar a data de compra no crédito recalcula a fatura. Em parcelas/recorrências altera só o lançamento escolhido. ' +
+        'Mudar a data de compra no crédito recalcula a fatura. ' +
+        'Em parcelas/recorrências use escopo: "apenas_este" (padrão), "este_e_proximos" ou "todos_do_grupo" — no grupo só ' +
+        'valor, status, conta e categoria/subcategoria, gravados de uma vez. ' +
         'Não muda tipo, forma de pagamento, cartão nem nº de parcelas, e não exclui — isso é feito no app.',
       inputSchema: {
         id: z.string().uuid().describe('id do lançamento (de pocketwise_buscar_lancamentos)'),
@@ -358,13 +359,17 @@ export function registrarFerramentas(server: McpServer, obterSessao: ObterSessao
         conta: z.string().optional().describe('Nova conta (não se aplica a crédito)'),
         portador: z.string().optional().describe('Novo portador do cartão (só crédito)'),
         tags: z.array(z.string()).optional().describe('Substitui a lista de tags'),
+        escopo: z
+          .enum(ESCOPOS as [EscopoEdicao, ...EscopoEdicao[]])
+          .optional()
+          .describe('Parcelas/recorrências: apenas_este (padrão), este_e_proximos ou todos_do_grupo'),
         confirmar: z.boolean().optional().describe('true = grava. Omitido/false = só prévia.'),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     (args) =>
       executar(async () => {
-        const { id, confirmar, ...pedido } = args
+        const { id, confirmar, escopo, ...pedido } = args
         const sessao = await obterSessao()
         const fam = await familiaAtiva(sessao)
 
@@ -381,8 +386,22 @@ export function registrarFerramentas(server: McpServer, obterSessao: ObterSessao
         const atual = achado as Lancamento
 
         const ctx = await carregarContexto(sessao.sb, fam.familyId)
-        const plano = planejarEdicao(atual as LancamentoAtual, pedido as PedidoEdicao, ctx)
         const cabecalho = `Lançamento: [${atual.tipo}] ${descreverLancamento(atual)} · status ${atual.status}`
+
+        if (escopo && escopo !== 'apenas_este') {
+          return editarGrupo(sessao.sb, fam, ctx, atual, pedido as PedidoEdicao, escopo, !!confirmar, cabecalho)
+        }
+
+        let plano
+        try {
+          plano = planejarEdicao(atual as LancamentoAtual, pedido as PedidoEdicao, ctx)
+        } catch (e) {
+          // Repetir a confirmação não é erro: o lançamento já está como pedido
+          if (confirmar && e instanceof ErroValidacao && e.message.startsWith('Nada a alterar')) {
+            return texto(`✅ Nada a gravar: o lançamento já está com esses valores.\n\n${cabecalho}`)
+          }
+          throw e
+        }
 
         if (!confirmar) {
           return texto(
@@ -529,39 +548,58 @@ export function registrarFerramentas(server: McpServer, obterSessao: ObterSessao
       })
   )
 
-  server.registerTool(
-    'pocketwise_orcamento_mes',
-    {
-      title: 'Orçamento do mês',
-      description:
-        'Envelopes do orçamento de um mês: valor orçado, gasto, disponível e situação de cada categoria, e a meta de poupança.',
-      inputSchema: { mes: mesSchema },
-      annotations: LEITURA,
-    },
-    (args) =>
-      executar(async () => {
-        const sessao = await obterSessao()
-        const fam = await familiaAtiva(sessao)
-        const ctx = await carregarContexto(sessao.sb, fam.familyId)
-        const anoMes = args.mes ?? hojeBrasil().slice(0, 7)
-        const { data: orc, error } = await sessao.sb
-          .from('orcamentos_mensais')
-          .select('id, mes_referencia, meta_poupanca, status')
-          .eq('family_id', fam.familyId)
-          .eq('mes_referencia', `${anoMes}-01`)
-          .maybeSingle()
-        if (error) throw new Error(`Erro ao buscar orçamento: ${error.message}`)
-        let budgets: CategoriaBudget[] = []
-        if (orc) {
-          const r = await sessao.sb.from('categorias_budget').select('*').eq('orcamento_id', (orc as { id: string }).id)
-          if (r.error) throw new Error(`Erro ao buscar envelopes: ${r.error.message}`)
-          budgets = (r.data ?? []) as CategoriaBudget[]
-        }
-        const { inicio, fim } = limitesMeses(anoMes, anoMes)
-        const lancs = await lancamentosDoPeriodo(sessao.sb, fam.familyId, inicio, fim)
-        return texto(
-          `Família ${fam.nome}\n\n${formatarOrcamento(orc as OrcamentoResumo | null, budgets, lancs, ctx.categorias, anoMes)}`
-        )
-      })
+  registrarFerramentasOrcamento(server, obterSessao)
+}
+
+async function editarGrupo(
+  sb: Sessao['sb'],
+  fam: { familyId: string; nome: string },
+  ctx: Contexto,
+  atual: Lancamento,
+  pedido: PedidoEdicao,
+  escopo: Exclude<EscopoEdicao, 'apenas_este'>,
+  confirmar: boolean,
+  cabecalho: string
+) {
+  if (!atual.grupo_parcelas_id) {
+    throw new ErroValidacao('Este lançamento não faz parte de parcelas/recorrência: use escopo "apenas_este".')
+  }
+  const { data, error } = await sb
+    .from('lancamentos')
+    .select('*')
+    .eq('family_id', fam.familyId)
+    .eq('grupo_parcelas_id', atual.grupo_parcelas_id)
+  if (error) throw new Error(`Erro ao buscar o grupo: ${error.message}`)
+  const grupo = (data ?? []) as Lancamento[]
+
+  let plano
+  try {
+    plano = planejarEdicaoGrupo(grupo, atual, pedido, escopo, ctx, hojeBrasil())
+  } catch (e) {
+    if (confirmar && e instanceof ErroValidacao && e.message.startsWith('Nada a alterar')) {
+      return texto(`✅ Nada a gravar: os lançamentos do grupo já estão com esses valores.\n\n${cabecalho}`)
+    }
+    throw e
+  }
+
+  if (!confirmar) {
+    return texto(
+      `PRÉVIA (nada foi gravado) — família ${fam.nome}\n\n${cabecalho}\nEscopo: ${escopo}\n\n` +
+        `${descreverEdicaoGrupo(plano)}\n\nPara gravar, chame novamente com confirmar=true (e o mesmo escopo).`
+    )
+  }
+
+  // Um único UPDATE para todos os ids: ou altera todos, ou nenhum
+  const { data: gravados, error: errGrava } = await sb
+    .from('lancamentos')
+    .update(plano.mudancas)
+    .eq('family_id', fam.familyId)
+    .in('id', plano.ids)
+    .select('id')
+  if (errGrava) throw new Error(`Erro ao gravar: ${errGrava.message}`)
+  const n = (gravados ?? []).length
+  return texto(
+    `✅ ${n} lançamento(s) atualizados na família ${fam.nome}.\n\n${cabecalho}\nEscopo: ${escopo}\n\n${descreverEdicaoGrupo(plano)}` +
+      (n !== plano.ids.length ? `\n\n⚠️ Esperava ${plano.ids.length}; confira no app.` : '')
   )
 }

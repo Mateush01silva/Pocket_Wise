@@ -36,6 +36,8 @@ export interface CategoriaCtx {
   nome: string
   tipo: TipoLancamento
   categoria_pai_id: string | null
+  /** Marcada como "Despesa Fixa" no app (aluguel, condomínio…) */
+  despesa_fixa?: boolean | null
 }
 
 export interface CartaoCtx {

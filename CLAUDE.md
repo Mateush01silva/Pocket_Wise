@@ -133,8 +133,14 @@ Login: `npm run mcp:login` (a senha não é salva). Se uma ferramenta disser
   `confirmar` (prévia) → mostrar a prévia ao usuário → repetir com
   `confirmar=true`. Nunca use `ignorar_duplicados=true` sem o usuário pedir.
 - Para ajustar: `pocketwise_buscar_lancamentos` (pegar o id) →
-  `pocketwise_editar_lancamento` (prévia → `confirmar=true`). Não há exclusão
-  pelo MCP, de propósito.
+  `pocketwise_editar_lancamento` (prévia → `confirmar=true`; `escopo` para
+  parcelas/recorrências). Não há exclusão pelo MCP, de propósito.
+- Orçamento: `pocketwise_media_gastos_categoria` / `pocketwise_projecao_mes`
+  antes de sugerir valores; escrita com `pocketwise_definir_receita_prevista`,
+  `pocketwise_definir_orcamento`, `pocketwise_definir_meta_poupanca`,
+  `pocketwise_copiar_orcamento` (todas em duas etapas). Regras em
+  `mcp/pocketwise/orcamento.ts` — ao mudar o orçamento no app
+  (`BudgetPlanningModal.tsx`, `budgetCalculations.ts`), atualize-as junto.
 - Se faltar informação (forma de pagamento, cartão, portador, conta), pergunte.
 - Também roda **remoto** (conector do claude.ai em `/api/mcp`, OAuth do
   Supabase, allowlist `MCP_EMAILS_PERMITIDOS`). `api/mcp.js` é gerado:

@@ -16,6 +16,7 @@
  * Sem estado (stateless): cada requisição cria servidor + transporte, o que
  * combina com funções serverless.
  */
+import { HEADER_ORIGEM } from './dados'
 import { createClient } from '@supabase/supabase-js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
@@ -175,7 +176,7 @@ export async function tratarRequisicao(
 
   // Cliente Supabase com o token do usuário → RLS aplicado como ele
   const sb = createClient(cfg.supabaseUrl, cfg.anonKey, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: { headers: { Authorization: `Bearer ${token}`, ...HEADER_ORIGEM } },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   })
 
