@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { planejarEdicao, type LancamentoAtual } from './edicao'
+import { planejarEdicao, planejarEdicaoGrupo, selecionarEscopo, type LancamentoAtual } from './edicao'
 import { ErroValidacao, type Contexto } from './planejamento'
 
 const ctx: Contexto = {
@@ -148,4 +148,66 @@ test('moeda estrangeira: valor em R$ recalcula a cotação; valor na moeda recal
 test('descrição e tags', () => {
   const p = planejarEdicao(base, { observacao: '  Luz dezembro ', tags: ['Casa', 'Casa', ' '] }, ctx)
   assert.deepEqual(p.mudancas, { observacao: 'Luz dezembro', tags: ['Casa'] })
+})
+
+// ---------------------------------------------------------------------------
+// Edição em grupo (escopo)
+// ---------------------------------------------------------------------------
+
+const recorrencia: LancamentoAtual[] = ['2026-11-05', '2026-12-05', '2027-01-05', '2027-02-05'].map((data, i) => ({
+  ...base,
+  id: `r${i + 1}`,
+  data,
+  valor: 150,
+  forma_pagamento: 'pix' as const,
+  grupo_parcelas_id: 'grp',
+  status: data <= '2026-12-15' ? ('pago' as const) : ('pendente' as const),
+}))
+
+test('escopo: seleciona este, este e próximos, ou todos (ordem por parcela/data)', () => {
+  const alvo = recorrencia[1]
+  assert.deepEqual(selecionarEscopo(recorrencia, alvo, 'apenas_este').map((l) => l.id), ['r2'])
+  assert.deepEqual(selecionarEscopo([...recorrencia].reverse(), alvo, 'este_e_proximos').map((l) => l.id), ['r2', 'r3', 'r4'])
+  assert.deepEqual(selecionarEscopo(recorrencia, alvo, 'todos_do_grupo').map((l) => l.id), ['r1', 'r2', 'r3', 'r4'])
+})
+
+test('grupo: novo valor em "este e próximos" vira UM update com saldo total', () => {
+  const p = planejarEdicaoGrupo(recorrencia, recorrencia[1], { valor: 180 }, 'este_e_proximos', ctx, '2026-12-15')
+  assert.deepEqual(p.ids, ['r2', 'r3', 'r4'])
+  assert.deepEqual(p.mudancas, { valor: 180 })
+  // só r2 está pago com conta: saldo −30
+  assert.ok(p.avisos.some((a) => a.includes('Itaú') && a.includes('−') && a.includes('30,00')))
+  assert.ok(p.avisos.some((a) => a.includes('3 lançamento(s)')))
+})
+
+test('grupo: pula quem já tem o valor; nada a alterar dá erro; avisa pago no futuro', () => {
+  const misto = recorrencia.map((l, i) => (i === 2 ? { ...l, valor: 180 } : l))
+  const p = planejarEdicaoGrupo(misto, misto[0], { valor: 180 }, 'todos_do_grupo', ctx, '2026-12-15')
+  assert.deepEqual(p.ids, ['r1', 'r2', 'r4'])
+  const todos180 = recorrencia.map((l) => ({ ...l, valor: 180 }))
+  assert.throws(() => planejarEdicaoGrupo(todos180, todos180[0], { valor: 180 }, 'todos_do_grupo', ctx, '2026-12-15'), /Nada a alterar/)
+  const pago = planejarEdicaoGrupo(recorrencia, recorrencia[0], { status: 'pago' }, 'todos_do_grupo', ctx, '2026-12-15')
+  assert.deepEqual(pago.ids, ['r3', 'r4'])
+  assert.ok(pago.avisos.some((a) => a.includes('data futura')))
+})
+
+test('grupo: campos não permitidos, lançamento avulso e moeda estrangeira são recusados', () => {
+  assert.throws(() => planejarEdicaoGrupo(recorrencia, recorrencia[0], { data: '2027-01-01' }, 'todos_do_grupo', ctx, '2026-12-15'), /só dá para alterar/)
+  assert.throws(() => planejarEdicaoGrupo([base], base, { valor: 1 }, 'todos_do_grupo', ctx, '2026-12-15'), /apenas_este/)
+  const eur = recorrencia.map((l) => ({ ...l, moeda_original: 'EUR', valor_original: 25, cotacao: 6 }))
+  assert.throws(() => planejarEdicaoGrupo(eur, eur[0], { valor: 200 }, 'todos_do_grupo', ctx, '2026-12-15'), /moeda estrangeira/)
+})
+
+test('grupo: categoria para todas as parcelas do cartão', () => {
+  const parcelas = [1, 2, 3].map((k) => ({
+    ...credito,
+    id: `p${k}`,
+    parcela_atual: k,
+    parcela_total: 3,
+    grupo_parcelas_id: 'gp',
+  }))
+  const p = planejarEdicaoGrupo(parcelas, parcelas[1], { categoria: 'Casa' }, 'todos_do_grupo', ctx, '2026-12-15')
+  assert.deepEqual(p.ids, ['p1', 'p2', 'p3'])
+  assert.deepEqual(p.mudancas, { categoria_id: 'cat-casa', subcategoria_id: null })
+  assert.ok(p.avisos.some((a) => a.includes('parcelas 1 a 3 de 3')))
 })

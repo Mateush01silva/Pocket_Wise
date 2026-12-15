@@ -256,6 +256,24 @@ export function planejarEdicao(atual: LancamentoAtual, pedido: PedidoEdicao, ctx
   }
 
   // --- Efeito no saldo (feito pelo trigger do banco) -------------------------
+  for (const [contaId, d] of efeitoSaldo(atual, mudancas)) {
+    avisos.push(`Saldo da conta ${nomeConta(contaId)}: ${d > 0 ? '+' : '−'}${brl(Math.abs(d))} (ajustado automaticamente).`)
+  }
+
+  if (atual.grupo_parcelas_id) {
+    const qual = atual.parcela_total ? `parcela ${atual.parcela_atual}/${atual.parcela_total}` : 'este mês da recorrência'
+    avisos.push(`Só este lançamento (${qual}) será alterado; os demais do grupo continuam iguais.`)
+  }
+
+  return { mudancas, alteracoes, avisos }
+}
+
+/**
+ * Efeito no saldo de cada conta (o mesmo cálculo do trigger
+ * atualizar_saldo_conta): desfaz o lançamento antigo se estava pago com
+ * conta e aplica o novo se ficar pago com conta. Só contas com efeito ≠ 0.
+ */
+export function efeitoSaldo(atual: LancamentoAtual, mudancas: MudancasLancamento): Map<string, number> {
   const sinal = atual.tipo === 'receita' ? 1 : -1
   const antesConta = atual.status === 'pago' && atual.conta_id ? atual.conta_id : null
   const depoisStatus = mudancas.status ?? atual.status
@@ -265,19 +283,136 @@ export function planejarEdicao(atual: LancamentoAtual, pedido: PedidoEdicao, ctx
   const efeitos = new Map<string, number>()
   if (antesConta) efeitos.set(antesConta, (efeitos.get(antesConta) ?? 0) - sinal * atual.valor)
   if (depoisConta) efeitos.set(depoisConta, (efeitos.get(depoisConta) ?? 0) + sinal * depoisValor)
-  for (const [contaId, delta] of efeitos) {
-    const d = arredondar2(delta)
-    if (d !== 0) {
-      avisos.push(`Saldo da conta ${nomeConta(contaId)}: ${d > 0 ? '+' : '−'}${brl(Math.abs(d))} (ajustado automaticamente).`)
+  for (const [k, v] of efeitos) {
+    const r = arredondar2(v)
+    if (r === 0) efeitos.delete(k)
+    else efeitos.set(k, r)
+  }
+  return efeitos
+}
+
+// ---------------------------------------------------------------------------
+// Edição em grupo (parcelas e recorrências)
+// ---------------------------------------------------------------------------
+
+export type EscopoEdicao = 'apenas_este' | 'este_e_proximos' | 'todos_do_grupo'
+export const ESCOPOS: EscopoEdicao[] = ['apenas_este', 'este_e_proximos', 'todos_do_grupo']
+/** Campos que podem ser alterados no grupo inteiro de uma vez */
+export const CAMPOS_GRUPO = ['valor', 'status', 'conta', 'categoria', 'subcategoria'] as const
+
+export interface PlanoEdicaoGrupo {
+  /** ids que realmente mudam */
+  ids: string[]
+  /** mesmo conjunto de campos para todos — gravado num único UPDATE (atômico) */
+  mudancas: MudancasLancamento
+  alteracoes: string[]
+  avisos: string[]
+  totalSelecionados: number
+}
+
+/** Ordem dentro do grupo: nº da parcela; na recorrência, a data. */
+const ordem = (l: LancamentoAtual) => `${String(l.parcela_atual ?? 0).padStart(3, '0')}|${l.data}|${l.id}`
+
+export function selecionarEscopo(grupo: LancamentoAtual[], alvo: LancamentoAtual, escopo: EscopoEdicao): LancamentoAtual[] {
+  if (escopo === 'apenas_este') return [alvo]
+  const ordenado = [...grupo].sort((a, b) => ordem(a).localeCompare(ordem(b)))
+  if (escopo === 'todos_do_grupo') return ordenado
+  const k = ordem(alvo)
+  return ordenado.filter((l) => ordem(l) >= k)
+}
+
+export function planejarEdicaoGrupo(
+  grupo: LancamentoAtual[],
+  alvo: LancamentoAtual,
+  pedido: PedidoEdicao,
+  escopo: Exclude<EscopoEdicao, 'apenas_este'>,
+  ctx: Contexto,
+  hoje: string
+): PlanoEdicaoGrupo {
+  if (!alvo.grupo_parcelas_id) {
+    throw new ErroValidacao('Este lançamento não faz parte de parcelas/recorrência: use escopo "apenas_este".')
+  }
+  const proibidos = Object.entries(pedido)
+    .filter(([k, v]) => v !== undefined && !(CAMPOS_GRUPO as readonly string[]).includes(k))
+    .map(([k]) => k)
+  if (proibidos.length) {
+    throw new ErroValidacao(
+      `No escopo "${escopo}" só dá para alterar ${CAMPOS_GRUPO.join(', ')}. ` +
+        `Para ${proibidos.join(', ')}, edite um lançamento por vez (escopo "apenas_este").`
+    )
+  }
+  if (pedido.valor != null && grupo.some((l) => l.moeda_original)) {
+    throw new ErroValidacao('Grupo em moeda estrangeira: ajuste o valor um lançamento por vez (escopo "apenas_este").')
+  }
+
+  const selecionados = selecionarEscopo(grupo, alvo, escopo)
+  const ids: string[] = []
+  let mudancas: MudancasLancamento = {}
+  const saldo = new Map<string, number>()
+  const antigos = { valor: new Set<number>(), status: new Set<string>(), conta: new Set<string | null>(), cat: new Set<string>() }
+  let futurosPagos = 0
+
+  for (const l of selecionados) {
+    let plano: PlanoEdicao
+    try {
+      plano = planejarEdicao(l, pedido, ctx)
+    } catch (e) {
+      if (e instanceof ErroValidacao && e.message.startsWith('Nada a alterar')) continue
+      throw e
     }
+    ids.push(l.id)
+    mudancas = { ...mudancas, ...plano.mudancas }
+    if (plano.mudancas.valor !== undefined) antigos.valor.add(l.valor)
+    if (plano.mudancas.status !== undefined) antigos.status.add(l.status)
+    if (plano.mudancas.conta_id !== undefined) antigos.conta.add(l.conta_id)
+    if (plano.mudancas.categoria_id !== undefined) antigos.cat.add(`${l.categoria_id}|${l.subcategoria_id}`)
+    if (plano.mudancas.status === 'pago' && l.data > hoje) futurosPagos++
+    for (const [conta, d] of efeitoSaldo(l, plano.mudancas)) saldo.set(conta, arredondar2((saldo.get(conta) ?? 0) + d))
   }
 
-  if (atual.grupo_parcelas_id) {
-    const qual = atual.parcela_total ? `parcela ${atual.parcela_atual}/${atual.parcela_total}` : 'este mês da recorrência'
-    avisos.push(`Só este lançamento (${qual}) será alterado; os demais do grupo continuam iguais.`)
+  if (ids.length === 0) {
+    throw new ErroValidacao('Nada a alterar: os lançamentos selecionados já têm esses valores.')
   }
 
-  return { mudancas, alteracoes, avisos }
+  const nomeCat = (id: string | null) => (id ? (ctx.categorias.find((c) => c.id === id)?.nome ?? '?') : '—')
+  const nomeConta = (id: string | null) => (id ? (ctx.contas.find((c) => c.id === id)?.nome ?? '?') : 'nenhuma')
+  const lista = <T,>(s: Set<T>, f: (x: T) => string) => [...s].map(f).join(' / ')
+  const alteracoes: string[] = []
+  if (mudancas.valor !== undefined) alteracoes.push(`valor: ${lista(antigos.valor, brl)} → ${brl(mudancas.valor)}`)
+  if (mudancas.status !== undefined) alteracoes.push(`status: ${lista(antigos.status, String)} → ${mudancas.status}`)
+  if (mudancas.conta_id !== undefined) alteracoes.push(`conta: ${lista(antigos.conta, nomeConta)} → ${nomeConta(mudancas.conta_id)}`)
+  if (mudancas.categoria_id !== undefined) {
+    const rot = (c: string | null, sc: string | null) => [nomeCat(c), sc ? nomeCat(sc) : null].filter(Boolean).join(' › ')
+    alteracoes.push(
+      `categoria: ${lista(antigos.cat, (x) => {
+        const [c, sc] = x.split('|')
+        return rot(c, sc === 'null' ? null : sc)
+      })} → ${rot(mudancas.categoria_id, mudancas.subcategoria_id ?? null)}`
+    )
+  }
+
+  const avisos: string[] = []
+  const selecionadosOrdenados = selecionados.filter((l) => ids.includes(l.id))
+  const primeiro = selecionadosOrdenados[0]
+  const ultimo = selecionadosOrdenados[selecionadosOrdenados.length - 1]
+  const faixa = alvo.parcela_total
+    ? `parcelas ${primeiro.parcela_atual} a ${ultimo.parcela_atual} de ${alvo.parcela_total}`
+    : `de ${primeiro.data} a ${ultimo.data}`
+  avisos.push(`${ids.length} lançamento(s) do grupo serão alterados (${faixa}), de uma vez só.`)
+  if (futurosPagos > 0) {
+    avisos.push(`${futurosPagos} deles têm data futura e ficarão "pago" — confirme que é isso mesmo.`)
+  }
+  for (const [conta, d] of saldo) {
+    avisos.push(`Saldo da conta ${nomeConta(conta)}: ${d > 0 ? '+' : '−'}${brl(Math.abs(d))} no total (ajustado automaticamente).`)
+  }
+
+  return { ids, mudancas, alteracoes, avisos, totalSelecionados: selecionados.length }
+}
+
+export function descreverEdicaoGrupo(plano: PlanoEdicaoGrupo): string {
+  const linhas = ['Alterações (iguais para todos):', ...plano.alteracoes.map((a) => `  • ${a}`)]
+  if (plano.avisos.length) linhas.push('', ...plano.avisos.map((a) => `⚠️ ${a}`))
+  return linhas.join('\n')
 }
 
 export function descreverEdicao(plano: PlanoEdicao): string {

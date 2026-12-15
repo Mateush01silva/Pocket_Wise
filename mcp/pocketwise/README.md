@@ -19,21 +19,52 @@ app, sempre na **família ativa** (a mesma selecionada no app).
 | `pocketwise_contexto` | Família ativa, categorias e subcategorias, cartões ativos (fechamento, vencimento e portadores) e contas ativas |
 | `pocketwise_buscar_lancamentos` | Busca por período, tipo, categoria, cartão, texto e tag |
 | `pocketwise_criar_lancamento` | Cria o lançamento. **Duas etapas**: primeiro devolve uma prévia, e só grava com `confirmar=true` |
-| `pocketwise_editar_lancamento` | Ajusta **um** lançamento (valor, status, data, descrição, categoria, conta, portador, tags). Também em duas etapas: prévia com "antes → depois" e efeito no saldo, depois `confirmar=true` |
+| `pocketwise_editar_lancamento` | Ajusta um lançamento (valor, status, data, descrição, categoria, conta, portador, tags) ou, com `escopo` = `este_e_proximos` / `todos_do_grupo`, parcelas e recorrências de uma vez (valor, status, conta, categoria). Prévia com "antes → depois" e efeito no saldo, depois `confirmar=true` |
 | `pocketwise_resumo_mes` | Receitas, despesas, saldo e gastos por categoria de um mês (mesma regra de competência dos envelopes) |
 | `pocketwise_evolucao_mensal` | Receitas x despesas dos últimos N meses e as categorias que mais variaram |
 | `pocketwise_faturas_cartoes` | Fatura atual de cada cartão, vencimento e limite usado |
 | `pocketwise_patrimonio` | Saldos das contas e das caixinhas (objetivos) |
 | `pocketwise_assinaturas` | Assinaturas/recorrências ativas e o custo mensal |
-| `pocketwise_orcamento_mes` | Orçamento do mês por categoria: planejado x gasto |
+| `pocketwise_orcamento_mes` | Envelopes (orçado x gasto), receitas previstas, meta e disponível para orçar — de um mês (`mes`) ou de vários (`mes_inicio`/`mes_fim`) |
+| `pocketwise_media_gastos_categoria` | Histórico de N meses por categoria/subcategoria: média, mediana, mín, máx, desvio-padrão, total por mês e tendência; exclui outliers, ids ou categorias (e lista o que excluiu); separa fixos x variáveis |
+| `pocketwise_projecao_mes` | O que já está comprometido num mês futuro (parcelas, recorrências, assinaturas, pendentes) por categoria, contra o orçamento |
+| `pocketwise_definir_orcamento` | Define envelopes de despesa num mês ou intervalo (lote) |
+| `pocketwise_definir_receita_prevista` | Define as receitas previstas do orçamento (categorias de receita) |
+| `pocketwise_copiar_orcamento` | Copia envelopes, receitas e meta de um mês para outros, com ajuste % opcional |
+| `pocketwise_definir_meta_poupanca` | Meta de poupança em R$ ou % das receitas previstas, num mês ou intervalo |
 
 Não há ferramenta de **exclusão**: excluir continua sendo feito no app.
 
 Regras da edição (`edicao.ts`): não muda tipo, forma de pagamento, cartão
 nem nº de parcelas (faça no app); mudar a data de compra no crédito recalcula
-a fatura mantendo o deslocamento da parcela; em parcelas/recorrências altera
-só o lançamento escolhido; em moeda estrangeira, ajustar o valor em R$
-recalcula a cotação. O saldo das contas é ajustado pelo trigger do banco.
+a fatura mantendo o deslocamento da parcela; em moeda estrangeira, ajustar o
+valor em R$ recalcula a cotação. Em grupo (`escopo`), só valor, status, conta
+e categoria, num único UPDATE (atômico); grupos em moeda estrangeira só um a
+um. O saldo das contas é ajustado pelo trigger do banco.
+
+### Orçamento (`orcamento.ts`, `estatisticas.ts`, `projecao.ts`)
+
+Mesmas regras do app (`BudgetPlanningModal.tsx`, `budgetCalculations.ts`):
+
+- Envelopes e receitas previstas ficam em `categorias_budget` (receitas =
+  categorias do tipo receita), por **categoria principal** — o app não orça
+  subcategorias. Meta em `orcamentos_mensais.meta_poupanca` (e
+  `meta_poupanca_percentual`; com % o valor resultante é gravado, como no app).
+- **Disponível** = receitas previstas + retiradas de caixinhas destinadas ao
+  mês − envelopes − meta. Negativo é **recusado** (o app também não salva).
+- Mês com orçamento `fechado` não é alterado.
+- Valores sempre **absolutos** (o pedido substitui; cópia = origem × (1+%)),
+  gravados com upsert pela chave única — repetir a chamada não duplica nem
+  soma. Categorias fora do pedido ficam como estão; nada é apagado.
+- Gasto do mês (médias e projeção) = critério dos envelopes: pagos +
+  projetados, parcelas no mês da fatura (`getMesEnvelope`); mês sem gasto = 0.
+  Tendência pela regressão linear (±5% da média por mês). Outliers por Tukey
+  (Q3 + 1,5×IQR "moderado" ou 3×IQR "extremo", e > 2× a mediana).
+  Fixos = recorrências, assinaturas e categorias marcadas "Despesa Fixa".
+- Auditoria: as gravações levam o header `x-pocketwise-origem: mcp`; com a
+  migration `082_orcamento_auditoria.sql` aplicada, `orcamento_ajustes_log`
+  registra criação/alteração/remoção de envelopes e mudanças da meta, com
+  `ajustado_por` e `origem` (app ou mcp).
 
 ## Regras replicadas do app
 
@@ -153,6 +184,11 @@ npm run mcp:bundle # regera api/mcp.js (função da Vercel) após mudar o MCP
 npm run mcp        # sobe o servidor (stdio) manualmente
 npm run mcp:login  # login (e-mail/senha; --token para Google; --sair)
 ```
+
+Testes: lógica pura (`*.test.ts`) e integração das ferramentas contra um
+Supabase falso em memória (`supabaseFalso.ts`, sem RLS simulada — o filtro de
+família precisa estar no código). O isolamento real por RLS pode ser conferido
+com `supabase/scripts/verificar_isolamento_orcamento.sql` (só leitura, conta demo).
 
 A lógica fica em `planejamento.ts` e `relatorios.ts` (puras e testadas); as
 ferramentas em `ferramentas.ts`, o acesso ao banco em `dados.ts`; o modo

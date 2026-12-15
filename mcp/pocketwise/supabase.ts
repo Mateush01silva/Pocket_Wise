@@ -11,6 +11,7 @@
  * A sessão é salva em ~/.config/pocketwise-mcp/session.json (permissão 600)
  * e renovada automaticamente.
  */
+import { HEADER_ORIGEM } from './dados'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -62,6 +63,7 @@ export function getSupabase(): SupabaseClient {
     throw new Error('VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY não encontradas (.env ou .env.local na raiz).')
   }
   cliente = createClient(url, anon, {
+    global: { headers: { ...HEADER_ORIGEM } },
     auth: {
       storage: armazenamentoArquivo,
       persistSession: true,
