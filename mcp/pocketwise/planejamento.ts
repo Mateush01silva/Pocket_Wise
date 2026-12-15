@@ -138,7 +138,7 @@ export function normalizar(texto: string): string {
     .trim()
 }
 
-const arredondar2 = (n: number) => Math.round(n * 100) / 100
+export const arredondar2 = (n: number) => Math.round(n * 100) / 100
 
 /**
  * Encontra um item por id ou nome (sem acento/maiúsculas). Aceita nome
@@ -168,7 +168,7 @@ export function resolver<T extends { id: string; nome: string }>(
   )
 }
 
-function validarData(data: string): void {
+export function validarData(data: string): void {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !isValid(parseISO(data)) || format(parseISO(data), 'yyyy-MM-dd') !== data) {
     throw new ErroValidacao(`Data inválida "${data}". Use o formato AAAA-MM-DD.`)
   }
@@ -178,8 +178,8 @@ function validarData(data: string): void {
 // Planejamento
 // ---------------------------------------------------------------------------
 
-function resolverCategoria(
-  pedido: PedidoLancamento,
+export function resolverCategoria(
+  pedido: Pick<PedidoLancamento, 'tipo' | 'categoria' | 'subcategoria'>,
   ctx: Contexto
 ): { categoria: CategoriaCtx; subcategoria: CategoriaCtx | null } {
   const doTipo = ctx.categorias.filter((c) => c.tipo === pedido.tipo)

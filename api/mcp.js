@@ -7,7 +7,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 
 // mcp/pocketwise/ferramentas.ts
 import { z } from "zod";
-import { format as format8, parseISO as parseISO6, subDays } from "date-fns";
+import { format as format9, parseISO as parseISO7, subDays } from "date-fns";
 
 // src/lib/duplicadosUtils.ts
 import { format, parseISO } from "date-fns";
@@ -99,8 +99,8 @@ function creditoEmAberto(sb, familyId) {
   );
 }
 
-// mcp/pocketwise/planejamento.ts
-import { addMonths as addMonths2, format as format3, isValid, parseISO as parseISO3 } from "date-fns";
+// mcp/pocketwise/edicao.ts
+import { addMonths as addMonths3, format as format4, parseISO as parseISO4 } from "date-fns";
 
 // src/lib/faturaUtils.ts
 import { addDays, addMonths, format as format2, parseISO as parseISO2, startOfDay, startOfMonth } from "date-fns";
@@ -143,6 +143,9 @@ function consomeLimiteCartao(lancamento, hoje = /* @__PURE__ */ new Date()) {
   if (lancamento.parcela_total && lancamento.parcela_total > 1) return true;
   return lancamento.data <= format2(hoje, "yyyy-MM-dd");
 }
+
+// mcp/pocketwise/planejamento.ts
+import { addMonths as addMonths2, format as format3, isValid, parseISO as parseISO3 } from "date-fns";
 
 // src/lib/moedas.ts
 var MOEDAS = [
@@ -479,24 +482,192 @@ function descreverPlano(plano) {
   return partes.join("\n");
 }
 
+// mcp/pocketwise/edicao.ts
+var brl2 = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+var arredondar4 = (n) => Math.round(n * 1e4) / 1e4;
+function planejarEdicao(atual, pedido, ctx) {
+  const mudancas = {};
+  const alteracoes = [];
+  const avisos = [];
+  const nomeCat = (id) => id ? ctx.categorias.find((c) => c.id === id)?.nome ?? "?" : "\u2014";
+  const nomeConta = (id) => id ? ctx.contas.find((c) => c.id === id)?.nome ?? "?" : "nenhuma";
+  const cartao = atual.cartao_id ? ctx.cartoes.find((c) => c.id === atual.cartao_id) ?? null : null;
+  const nomePortador = (id) => id ? cartao?.portadores?.find((p) => p.id === id)?.nome ?? "?" : "nenhum";
+  const ehCredito = atual.forma_pagamento === "credito";
+  if (pedido.valor != null && pedido.valor_original != null) {
+    throw new ErroValidacao('Informe "valor" (em R$) OU "valor_original" (na moeda estrangeira), n\xE3o os dois.');
+  }
+  if (pedido.valor != null) {
+    if (!(pedido.valor > 0)) throw new ErroValidacao("O valor deve ser maior que zero.");
+    const novo = arredondar2(pedido.valor);
+    if (novo !== atual.valor) {
+      mudancas.valor = novo;
+      alteracoes.push(`valor: ${brl2(atual.valor)} \u2192 ${brl2(novo)}`);
+      if (atual.moeda_original && atual.valor_original) {
+        const cot = arredondar4(novo / atual.valor_original);
+        mudancas.cotacao = cot;
+        alteracoes.push(`cota\xE7\xE3o ${atual.moeda_original}: ${atual.cotacao ?? "?"} \u2192 ${cot} (valor na moeda mantido: ${atual.valor_original})`);
+      }
+    }
+  }
+  if (pedido.valor_original != null) {
+    if (!atual.moeda_original || !atual.cotacao) {
+      throw new ErroValidacao('Este lan\xE7amento \xE9 em R$: use "valor" para ajustar.');
+    }
+    if (!(pedido.valor_original > 0)) throw new ErroValidacao("O valor na moeda deve ser maior que zero.");
+    if (pedido.valor_original !== atual.valor_original) {
+      const novoBrl = arredondar2(pedido.valor_original * atual.cotacao);
+      mudancas.valor_original = pedido.valor_original;
+      mudancas.valor = novoBrl;
+      alteracoes.push(
+        `valor em ${atual.moeda_original}: ${atual.valor_original} \u2192 ${pedido.valor_original} (em R$: ${brl2(atual.valor)} \u2192 ${brl2(novoBrl)}, cota\xE7\xE3o ${atual.cotacao})`
+      );
+    }
+  }
+  if (pedido.status != null) {
+    if (!STATUS.includes(pedido.status)) {
+      throw new ErroValidacao(`status inv\xE1lido. Use: ${STATUS.join(", ")}.`);
+    }
+    if (pedido.status !== atual.status) {
+      mudancas.status = pedido.status;
+      alteracoes.push(`status: ${atual.status} \u2192 ${pedido.status}`);
+      if (ehCredito && pedido.status === "pago") {
+        avisos.push(
+          'Compras no cr\xE9dito normalmente ficam "projetado" e s\xE3o quitadas junto com a fatura (pagamento da fatura no app).'
+        );
+      }
+    }
+  }
+  if (pedido.data != null) {
+    validarData(pedido.data);
+    if (pedido.data !== atual.data) {
+      mudancas.data = pedido.data;
+      alteracoes.push(`data: ${atual.data} \u2192 ${pedido.data}`);
+      if (ehCredito && atual.cartao_id) {
+        if (!cartao) throw new ErroValidacao("Cart\xE3o deste lan\xE7amento n\xE3o encontrado; ajuste a data pelo app.");
+        const base = calcularDataVencimentoFatura(pedido.data, cartao);
+        const deslocamento = atual.parcela_atual && atual.parcela_atual > 1 ? atual.parcela_atual - 1 : 0;
+        const venc = deslocamento > 0 ? format4(addMonths3(parseISO4(base), deslocamento), "yyyy-MM-dd") : base;
+        if (venc !== atual.data_vencimento_fatura) {
+          mudancas.data_vencimento_fatura = venc;
+          alteracoes.push(`fatura (vencimento): ${atual.data_vencimento_fatura ?? "\u2014"} \u2192 ${venc}`);
+        }
+      }
+    }
+  }
+  if (pedido.observacao != null) {
+    const nova = pedido.observacao.trim() || null;
+    if (nova !== (atual.observacao ?? null)) {
+      mudancas.observacao = nova;
+      alteracoes.push(`descri\xE7\xE3o: "${atual.observacao ?? ""}" \u2192 "${nova ?? ""}"`);
+    }
+  }
+  if (pedido.categoria != null || pedido.subcategoria != null) {
+    let categoriaId;
+    let subcategoriaId;
+    if (pedido.categoria != null) {
+      const r = resolverCategoria(
+        { tipo: atual.tipo, categoria: pedido.categoria, subcategoria: pedido.subcategoria },
+        ctx
+      );
+      categoriaId = r.categoria.id;
+      subcategoriaId = r.subcategoria?.id ?? null;
+    } else {
+      if (!atual.categoria_id) throw new ErroValidacao("Informe tamb\xE9m a categoria.");
+      const filhas = ctx.categorias.filter((c) => c.categoria_pai_id === atual.categoria_id);
+      if (filhas.length === 0) {
+        throw new ErroValidacao(`A categoria "${nomeCat(atual.categoria_id)}" n\xE3o tem subcategorias.`);
+      }
+      categoriaId = atual.categoria_id;
+      subcategoriaId = resolver(filhas, pedido.subcategoria, `Subcategoria de "${nomeCat(atual.categoria_id)}"`).id;
+    }
+    if (categoriaId !== atual.categoria_id || subcategoriaId !== atual.subcategoria_id) {
+      mudancas.categoria_id = categoriaId;
+      mudancas.subcategoria_id = subcategoriaId;
+      const rotulo = (c, s) => [nomeCat(c), s ? nomeCat(s) : null].filter(Boolean).join(" \u203A ");
+      alteracoes.push(`categoria: ${rotulo(atual.categoria_id, atual.subcategoria_id)} \u2192 ${rotulo(categoriaId, subcategoriaId)}`);
+    }
+  }
+  if (pedido.conta != null) {
+    if (ehCredito) {
+      throw new ErroValidacao("Compras no cr\xE9dito n\xE3o t\xEAm conta: a conta \xE9 escolhida ao pagar a fatura.");
+    }
+    const conta = resolver(
+      ctx.contas.filter((c) => c.ativo),
+      pedido.conta,
+      "Conta banc\xE1ria ativa"
+    );
+    if (conta.id !== atual.conta_id) {
+      mudancas.conta_id = conta.id;
+      alteracoes.push(`conta: ${nomeConta(atual.conta_id)} \u2192 ${conta.nome}`);
+    }
+  }
+  if (pedido.portador != null) {
+    if (!ehCredito || !cartao) throw new ErroValidacao("Portador s\xF3 se aplica a compras no cart\xE3o de cr\xE9dito.");
+    const portadores = cartao.portadores ?? [];
+    if (portadores.length === 0) throw new ErroValidacao(`O cart\xE3o "${cartao.nome}" n\xE3o tem portadores cadastrados.`);
+    const p = resolver(portadores, pedido.portador, `Portador do cart\xE3o "${cartao.nome}"`);
+    if (p.id !== atual.portador_id) {
+      mudancas.portador_id = p.id;
+      alteracoes.push(`portador: ${nomePortador(atual.portador_id)} \u2192 ${p.nome}`);
+    }
+  }
+  if (pedido.tags != null) {
+    const novas = [...new Set(pedido.tags.map((t) => t.trim()).filter(Boolean))];
+    const atuais = atual.tags ?? [];
+    if (novas.join("\0") !== atuais.join("\0")) {
+      mudancas.tags = novas;
+      alteracoes.push(`tags: [${atuais.join(", ")}] \u2192 [${novas.join(", ")}]`);
+    }
+  }
+  if (alteracoes.length === 0) {
+    throw new ErroValidacao("Nada a alterar: os valores informados s\xE3o iguais aos atuais.");
+  }
+  const sinal = atual.tipo === "receita" ? 1 : -1;
+  const antesConta = atual.status === "pago" && atual.conta_id ? atual.conta_id : null;
+  const depoisStatus = mudancas.status ?? atual.status;
+  const depoisContaId = mudancas.conta_id !== void 0 ? mudancas.conta_id : atual.conta_id;
+  const depoisConta = depoisStatus === "pago" && depoisContaId ? depoisContaId : null;
+  const depoisValor = mudancas.valor ?? atual.valor;
+  const efeitos = /* @__PURE__ */ new Map();
+  if (antesConta) efeitos.set(antesConta, (efeitos.get(antesConta) ?? 0) - sinal * atual.valor);
+  if (depoisConta) efeitos.set(depoisConta, (efeitos.get(depoisConta) ?? 0) + sinal * depoisValor);
+  for (const [contaId, delta] of efeitos) {
+    const d = arredondar2(delta);
+    if (d !== 0) {
+      avisos.push(`Saldo da conta ${nomeConta(contaId)}: ${d > 0 ? "+" : "\u2212"}${brl2(Math.abs(d))} (ajustado automaticamente).`);
+    }
+  }
+  if (atual.grupo_parcelas_id) {
+    const qual = atual.parcela_total ? `parcela ${atual.parcela_atual}/${atual.parcela_total}` : "este m\xEAs da recorr\xEAncia";
+    avisos.push(`S\xF3 este lan\xE7amento (${qual}) ser\xE1 alterado; os demais do grupo continuam iguais.`);
+  }
+  return { mudancas, alteracoes, avisos };
+}
+function descreverEdicao(plano) {
+  const linhas = ["Altera\xE7\xF5es:", ...plano.alteracoes.map((a) => `  \u2022 ${a}`)];
+  if (plano.avisos.length) linhas.push("", ...plano.avisos.map((a) => `\u26A0\uFE0F ${a}`));
+  return linhas.join("\n");
+}
+
 // mcp/pocketwise/relatorios.ts
-import { addMonths as addMonths4, format as format7, parseISO as parseISO5, startOfMonth as startOfMonth4 } from "date-fns";
+import { addMonths as addMonths5, format as format8, parseISO as parseISO6, startOfMonth as startOfMonth4 } from "date-fns";
 import { ptBR as ptBR2 } from "date-fns/locale";
 
 // src/lib/budgetCalculations.ts
 import {
   startOfMonth as startOfMonth3,
   endOfMonth as endOfMonth2,
-  parseISO as parseISO4,
+  parseISO as parseISO5,
   differenceInDays,
-  format as format6
+  format as format7
 } from "date-fns";
 
 // src/lib/financialCalculations.ts
-import { startOfMonth as startOfMonth2, endOfMonth, subMonths, format as format5, isBefore, addMonths as addMonths3 } from "date-fns";
+import { startOfMonth as startOfMonth2, endOfMonth, subMonths, format as format6, isBefore, addMonths as addMonths4 } from "date-fns";
 
 // src/utils/date.ts
-import { format as format4, isValid as isValid2 } from "date-fns";
+import { format as format5, isValid as isValid2 } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
 // src/lib/budgetCalculations.ts
@@ -550,18 +721,18 @@ function gerarEnvelopesDigitais(categoriasBudget, lancamentos, categorias, mesRe
 
 // mcp/pocketwise/relatorios.ts
 var r2 = (n) => Math.round(n * 100) / 100;
-var brl2 = (v) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
+var brl3 = (v) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
 var pct = (parte, todo) => todo > 0 ? `${Math.round(parte / todo * 1e3) / 10}%` : "\u2014";
-var dataBr2 = (d) => format7(parseISO5(d), "dd/MM/yyyy");
-var nomeMes = (anoMes) => format7(parseISO5(`${anoMes}-01`), "MMMM 'de' yyyy", { locale: ptBR2 });
+var dataBr2 = (d) => format8(parseISO6(d), "dd/MM/yyyy");
+var nomeMes = (anoMes) => format8(parseISO6(`${anoMes}-01`), "MMMM 'de' yyyy", { locale: ptBR2 });
 var efetivado = (l) => l.status === "pago" || l.status === "projetado";
 function mesesAte(ultimo, quantidade) {
-  const base = parseISO5(`${ultimo}-01`);
-  return Array.from({ length: quantidade }, (_, i) => format7(addMonths4(base, i - quantidade + 1), "yyyy-MM"));
+  const base = parseISO6(`${ultimo}-01`);
+  return Array.from({ length: quantidade }, (_, i) => format8(addMonths5(base, i - quantidade + 1), "yyyy-MM"));
 }
 function limitesMeses(primeiro, ultimo) {
-  const fim = format7(addMonths4(parseISO5(`${ultimo}-01`), 1), "yyyy-MM-dd");
-  const fimReal = format7(new Date(parseISO5(fim).getTime() - 864e5), "yyyy-MM-dd");
+  const fim = format8(addMonths5(parseISO6(`${ultimo}-01`), 1), "yyyy-MM-dd");
+  const fimReal = format8(new Date(parseISO6(fim).getTime() - 864e5), "yyyy-MM-dd");
   return { inicio: `${primeiro}-01`, fim: fimReal };
 }
 function nomes(ctx) {
@@ -578,7 +749,7 @@ function somarPor(itens, chave) {
 var ordenar = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]);
 function descreverItem(l, ctx) {
   const n = nomes(ctx);
-  const partes = [dataBr2(l.data), brl2(l.valor), n.cat.get(l.categoria_id ?? "") ?? "Sem categoria"];
+  const partes = [dataBr2(l.data), brl3(l.valor), n.cat.get(l.categoria_id ?? "") ?? "Sem categoria"];
   if (l.observacao) partes.push(`"${l.observacao}"`);
   if (l.cartao_id) partes.push(`cart\xE3o ${n.cartao.get(l.cartao_id)?.nome ?? "?"}`);
   return partes.join(" \xB7 ");
@@ -631,28 +802,28 @@ function resumoMes(lancamentos, ctx, anoMes) {
 function formatarResumoMes(r, ctx) {
   const linhas = [
     `Resumo de ${nomeMes(r.anoMes)} (${r.quantidade} lan\xE7amentos)`,
-    `Receitas: ${brl2(r.receitas)} \xB7 Despesas: ${brl2(r.despesas)} \xB7 Saldo do m\xEAs: ${brl2(r.saldo)}` + (r.receitas > 0 ? ` (taxa de poupan\xE7a ${pct(r.saldo, r.receitas)})` : ""),
+    `Receitas: ${brl3(r.receitas)} \xB7 Despesas: ${brl3(r.despesas)} \xB7 Saldo do m\xEAs: ${brl3(r.saldo)}` + (r.receitas > 0 ? ` (taxa de poupan\xE7a ${pct(r.saldo, r.receitas)})` : ""),
     "",
     "Despesas por categoria:"
   ];
   for (const c of r.despesasPorCategoria) {
-    linhas.push(`  - ${c.categoria}: ${brl2(c.total)} (${pct(c.total, r.despesas)})`);
+    linhas.push(`  - ${c.categoria}: ${brl3(c.total)} (${pct(c.total, r.despesas)})`);
     if (c.subcategorias.length > 1 || c.subcategorias[0] && c.subcategorias[0][0] !== "(sem subcategoria)") {
-      for (const [sub, v] of c.subcategorias) linhas.push(`      \xB7 ${sub}: ${brl2(v)}`);
+      for (const [sub, v] of c.subcategorias) linhas.push(`      \xB7 ${sub}: ${brl3(v)}`);
     }
   }
   if (r.receitasPorCategoria.length) {
-    linhas.push("", "Receitas por categoria:", ...r.receitasPorCategoria.map(([c, v]) => `  - ${c}: ${brl2(v)}`));
+    linhas.push("", "Receitas por categoria:", ...r.receitasPorCategoria.map(([c, v]) => `  - ${c}: ${brl3(v)}`));
   }
-  linhas.push("", "Despesas por forma de pagamento:", ...r.porFormaPagamento.map(([f, v]) => `  - ${f}: ${brl2(v)}`));
+  linhas.push("", "Despesas por forma de pagamento:", ...r.porFormaPagamento.map(([f, v]) => `  - ${f}: ${brl3(v)}`));
   if (r.porCartao.length) {
     linhas.push("", "Despesas por cart\xE3o:");
     for (const c of r.porCartao) {
-      linhas.push(`  - ${c.cartao}: ${brl2(c.total)}`);
-      if (c.porPortador.length > 1) for (const [p, v] of c.porPortador) linhas.push(`      \xB7 ${p}: ${brl2(v)}`);
+      linhas.push(`  - ${c.cartao}: ${brl3(c.total)}`);
+      if (c.porPortador.length > 1) for (const [p, v] of c.porPortador) linhas.push(`      \xB7 ${p}: ${brl3(v)}`);
     }
   }
-  if (r.porTag.length) linhas.push("", "Por tag:", ...r.porTag.map(([t, v]) => `  - ${t}: ${brl2(v)}`));
+  if (r.porTag.length) linhas.push("", "Por tag:", ...r.porTag.map(([t, v]) => `  - ${t}: ${brl3(v)}`));
   if (r.maioresDespesas.length) {
     linhas.push("", "Maiores despesas:", ...r.maioresDespesas.map((l) => `  - ${descreverItem(l, ctx)}`));
   }
@@ -694,13 +865,13 @@ function evolucaoMensal(lancamentos, ctx, meses) {
 function formatarEvolucao(e) {
   const linhas = [
     `Evolu\xE7\xE3o dos \xFAltimos ${e.meses.length} meses`,
-    `M\xE9dia mensal: receitas ${brl2(e.mediaReceitas)} \xB7 despesas ${brl2(e.mediaDespesas)}`,
+    `M\xE9dia mensal: receitas ${brl3(e.mediaReceitas)} \xB7 despesas ${brl3(e.mediaDespesas)}`,
     "",
     "M\xEAs a m\xEAs:",
-    ...e.meses.map((m) => `  - ${m.anoMes}: receitas ${brl2(m.receitas)} \xB7 despesas ${brl2(m.despesas)} \xB7 saldo ${brl2(m.saldo)}`),
+    ...e.meses.map((m) => `  - ${m.anoMes}: receitas ${brl3(m.receitas)} \xB7 despesas ${brl3(m.despesas)} \xB7 saldo ${brl3(m.saldo)}`),
     "",
     `Principais categorias de despesa (valores por m\xEAs: ${e.meses.map((m) => m.anoMes).join(", ")}):`,
-    ...e.categorias.map((c) => `  - ${c.categoria} (m\xE9dia ${brl2(c.media)}): ${c.porMes.map(brl2).join(" | ")}`),
+    ...e.categorias.map((c) => `  - ${c.categoria} (m\xE9dia ${brl3(c.media)}): ${c.porMes.map(brl3).join(" | ")}`),
     "",
     "Obs.: o m\xEAs atual pode estar incompleto."
   ];
@@ -709,11 +880,11 @@ function formatarEvolucao(e) {
 function faturasCartoes(abertos, cartoes, hoje, mesesFuturos = 12) {
   return cartoes.filter((c) => c.ativo).map((cartao) => {
     const doCartao = abertos.filter((l) => l.cartao_id === cartao.id && l.status !== "pago");
-    const atual = format7(calcularFaturaAtual(cartao, hoje), "yyyy-MM");
-    const limiteMes = format7(addMonths4(startOfMonth4(hoje), mesesFuturos), "yyyy-MM");
+    const atual = format8(calcularFaturaAtual(cartao, hoje), "yyyy-MM");
+    const limiteMes = format8(addMonths5(startOfMonth4(hoje), mesesFuturos), "yyyy-MM");
     const porMes = /* @__PURE__ */ new Map();
     for (const l of doCartao) {
-      const mes = format7(getMesFaturaLancamento(l, cartao), "yyyy-MM");
+      const mes = format8(getMesFaturaLancamento(l, cartao), "yyyy-MM");
       if (mes > limiteMes) continue;
       const atualMes = porMes.get(mes) ?? { total: 0, itens: 0 };
       porMes.set(mes, { total: r2(atualMes.total + valorAssinadoFatura(l)), itens: atualMes.itens + 1 });
@@ -723,7 +894,7 @@ function faturasCartoes(abertos, cartoes, hoje, mesesFuturos = 12) {
       total: v.total,
       itens: v.itens,
       atual: anoMes === atual,
-      fechada: isFaturaFechada(parseISO5(`${anoMes}-01`), cartao, hoje)
+      fechada: isFaturaFechada(parseISO6(`${anoMes}-01`), cartao, hoje)
     }));
     const limiteUsado = r2(
       doCartao.filter((l) => consomeLimiteCartao(l, hoje)).reduce((s, l) => s + valorAssinadoFatura(l), 0)
@@ -737,12 +908,12 @@ function formatarFaturas(fs) {
   for (const f of fs) {
     linhas.push(
       `${f.cartao.nome} (fecha dia ${f.cartao.dia_fechamento}, vence dia ${f.cartao.dia_vencimento})`,
-      f.limite ? `  Limite: ${brl2(f.limite)} \xB7 usado ${brl2(f.limiteUsado)} (${pct(f.limiteUsado, f.limite)}) \xB7 dispon\xEDvel ${brl2(r2(f.limite - f.limiteUsado))}` : `  Limite comprometido: ${brl2(f.limiteUsado)} (limite n\xE3o cadastrado)`
+      f.limite ? `  Limite: ${brl3(f.limite)} \xB7 usado ${brl3(f.limiteUsado)} (${pct(f.limiteUsado, f.limite)}) \xB7 dispon\xEDvel ${brl3(r2(f.limite - f.limiteUsado))}` : `  Limite comprometido: ${brl3(f.limiteUsado)} (limite n\xE3o cadastrado)`
     );
     if (f.faturas.length === 0) linhas.push("  Nenhuma fatura em aberto.");
     for (const ft of f.faturas) {
       const rotulo = ft.anoMes < f.faturaAtual ? "ANTERIOR, em aberto" : ft.atual ? "atual" : ft.fechada ? "fechada" : "futura";
-      linhas.push(`  - vence em ${ft.anoMes}: ${brl2(ft.total)} (${ft.itens} itens, ${rotulo})`);
+      linhas.push(`  - vence em ${ft.anoMes}: ${brl3(ft.total)} (${ft.itens} itens, ${rotulo})`);
     }
     linhas.push("");
   }
@@ -755,30 +926,30 @@ function formatarPatrimonio(contas, caixinhas, hoje) {
   const caix = caixinhas.filter((c) => c.status !== "concluida");
   const totalCaix = r2(caix.reduce((s, c) => s + (c.valor_mercado ?? c.saldo_atual), 0));
   const linhas = [
-    `Contas banc\xE1rias (total ${brl2(totalContas)}):`,
-    ...ativas.length ? ativas.map((c) => `  - ${c.nome}${c.tipo ? ` (${c.tipo})` : ""}: ${brl2(c.saldo_atual ?? 0)}`) : ["  (nenhuma)"],
+    `Contas banc\xE1rias (total ${brl3(totalContas)}):`,
+    ...ativas.length ? ativas.map((c) => `  - ${c.nome}${c.tipo ? ` (${c.tipo})` : ""}: ${brl3(c.saldo_atual ?? 0)}`) : ["  (nenhuma)"],
     "",
-    `Caixinhas, objetivos e investimentos (total ${brl2(totalCaix)}):`
+    `Caixinhas, objetivos e investimentos (total ${brl3(totalCaix)}):`
   ];
   if (caix.length === 0) linhas.push("  (nenhuma)");
   for (const c of caix) {
     const valor = c.valor_mercado ?? c.saldo_atual;
     let extra = "";
     if (c.meta_valor) {
-      extra = ` \xB7 meta ${brl2(c.meta_valor)} (${pct(valor, c.meta_valor)})`;
+      extra = ` \xB7 meta ${brl3(c.meta_valor)} (${pct(valor, c.meta_valor)})`;
       if (c.prazo_data) {
         const mesesRest = Math.max(
           0,
-          (parseISO5(c.prazo_data).getFullYear() - parseISO5(hoje).getFullYear()) * 12 + parseISO5(c.prazo_data).getMonth() - parseISO5(hoje).getMonth()
+          (parseISO6(c.prazo_data).getFullYear() - parseISO6(hoje).getFullYear()) * 12 + parseISO6(c.prazo_data).getMonth() - parseISO6(hoje).getMonth()
         );
         const falta = Math.max(0, c.meta_valor - valor);
         extra += ` \xB7 prazo ${dataBr2(c.prazo_data)}`;
-        if (falta > 0) extra += mesesRest > 0 ? ` \xB7 faltam ${brl2(falta)} (~${brl2(r2(falta / mesesRest))}/m\xEAs)` : ` \xB7 faltam ${brl2(falta)} (prazo vencido)`;
+        if (falta > 0) extra += mesesRest > 0 ? ` \xB7 faltam ${brl3(falta)} (~${brl3(r2(falta / mesesRest))}/m\xEAs)` : ` \xB7 faltam ${brl3(falta)} (prazo vencido)`;
       }
     }
-    linhas.push(`  - ${c.nome} [${c.tipo}${c.status !== "ativa" ? `, ${c.status}` : ""}]: ${brl2(valor)}${extra}`);
+    linhas.push(`  - ${c.nome} [${c.tipo}${c.status !== "ativa" ? `, ${c.status}` : ""}]: ${brl3(valor)}${extra}`);
   }
-  linhas.push("", `Total (contas + caixinhas): ${brl2(r2(totalContas + totalCaix))}`);
+  linhas.push("", `Total (contas + caixinhas): ${brl3(r2(totalContas + totalCaix))}`);
   return linhas.join("\n");
 }
 function formatarAssinaturas(assinaturas, ctx) {
@@ -788,9 +959,9 @@ function formatarAssinaturas(assinaturas, ctx) {
   const mensal = (a) => a.frequencia === "anual" ? a.valor / 12 : a.valor;
   const total = r2(ativas.reduce((s, a) => s + mensal(a), 0));
   return [
-    `Assinaturas ativas: ${ativas.length} \xB7 custo mensal equivalente ${brl2(total)} \xB7 anual ${brl2(r2(total * 12))}`,
+    `Assinaturas ativas: ${ativas.length} \xB7 custo mensal equivalente ${brl3(total)} \xB7 anual ${brl3(r2(total * 12))}`,
     ...[...ativas].sort((a, b) => mensal(b) - mensal(a)).map(
-      (a) => `  - ${a.nome}: ${brl2(a.valor)}/${a.frequencia === "anual" ? "ano" : "m\xEAs"} \xB7 dia ${a.dia_cobranca} \xB7 ${n.cat.get(a.categoria_id) ?? "Sem categoria"}` + (a.cartao_id ? ` \xB7 cart\xE3o ${n.cartao.get(a.cartao_id)?.nome ?? "?"}` : "")
+      (a) => `  - ${a.nome}: ${brl3(a.valor)}/${a.frequencia === "anual" ? "ano" : "m\xEAs"} \xB7 dia ${a.dia_cobranca} \xB7 ${n.cat.get(a.categoria_id) ?? "Sem categoria"}` + (a.cartao_id ? ` \xB7 cart\xE3o ${n.cartao.get(a.cartao_id)?.nome ?? "?"}` : "")
     )
   ].join("\n");
 }
@@ -806,25 +977,25 @@ function formatarOrcamento(orcamento, categoriasBudget, lancamentos, categorias,
   const gasto = r2(envelopes.reduce((s, e) => s + e.valor_gasto, 0));
   const rotulo = { saudavel: "ok", atencao: "ATEN\xC7\xC3O", critico: "ESTOURADO" };
   return [
-    `Or\xE7amento de ${nomeMes(anoMes)} (${orcamento.status}) \xB7 meta de poupan\xE7a ${brl2(orcamento.meta_poupanca)}`,
-    `Total or\xE7ado ${brl2(orcado)} \xB7 gasto ${brl2(gasto)} (${pct(gasto, orcado)}) \xB7 dispon\xEDvel ${brl2(r2(orcado - gasto))}`,
+    `Or\xE7amento de ${nomeMes(anoMes)} (${orcamento.status}) \xB7 meta de poupan\xE7a ${brl3(orcamento.meta_poupanca)}`,
+    `Total or\xE7ado ${brl3(orcado)} \xB7 gasto ${brl3(gasto)} (${pct(gasto, orcado)}) \xB7 dispon\xEDvel ${brl3(r2(orcado - gasto))}`,
     "",
     "Envelopes (do mais usado ao menos usado):",
     ...envelopes.map(
-      (e) => `  - ${e.categoria.nome}: gasto ${brl2(e.valor_gasto)} de ${brl2(e.valor_orcado)} (${e.percentual_usado}%) \xB7 dispon\xEDvel ${brl2(e.valor_disponivel)} \xB7 ${rotulo[e.status] ?? e.status} \xB7 prioridade ${e.prioridade}`
+      (e) => `  - ${e.categoria.nome}: gasto ${brl3(e.valor_gasto)} de ${brl3(e.valor_orcado)} (${e.percentual_usado}%) \xB7 dispon\xEDvel ${brl3(e.valor_disponivel)} \xB7 ${rotulo[e.status] ?? e.status} \xB7 prioridade ${e.prioridade}`
     )
   ].join("\n");
 }
 
 // mcp/pocketwise/ferramentas.ts
-var INSTRUCOES_SERVIDOR = "Ferramentas do PocketWise: finan\xE7as da fam\xEDlia ativa do usu\xE1rio (pt-BR, valores em R$). Para an\xE1lises e conselhos, consulte os dados antes de opinar (pocketwise_resumo_mes, pocketwise_evolucao_mensal, pocketwise_faturas_cartoes, pocketwise_patrimonio, pocketwise_assinaturas, pocketwise_orcamento_mes) e baseie-se nos n\xFAmeros. Antes de lan\xE7ar, use pocketwise_contexto para conhecer categorias, cart\xF5es (com portadores) e contas. pocketwise_criar_lancamento funciona em duas etapas: primeiro chame SEM confirmar para obter a pr\xE9via, mostre-a ao usu\xE1rio e s\xF3 ent\xE3o chame com confirmar=true. Nunca confirme poss\xEDveis duplicados sem o usu\xE1rio pedir. Se faltar informa\xE7\xE3o (forma de pagamento, cart\xE3o, conta, categoria), pergunte em vez de supor.";
+var INSTRUCOES_SERVIDOR = "Ferramentas do PocketWise: finan\xE7as da fam\xEDlia ativa do usu\xE1rio (pt-BR, valores em R$). Para an\xE1lises e conselhos, consulte os dados antes de opinar (pocketwise_resumo_mes, pocketwise_evolucao_mensal, pocketwise_faturas_cartoes, pocketwise_patrimonio, pocketwise_assinaturas, pocketwise_orcamento_mes) e baseie-se nos n\xFAmeros. Antes de lan\xE7ar, use pocketwise_contexto para conhecer categorias, cart\xF5es (com portadores) e contas. pocketwise_criar_lancamento funciona em duas etapas: primeiro chame SEM confirmar para obter a pr\xE9via, mostre-a ao usu\xE1rio e s\xF3 ent\xE3o chame com confirmar=true. Nunca confirme poss\xEDveis duplicados sem o usu\xE1rio pedir. Para ajustar um lan\xE7amento (ex.: valor real ao marcar como pago), ache o id com pocketwise_buscar_lancamentos e use pocketwise_editar_lancamento, tamb\xE9m em duas etapas (pr\xE9via \u2192 confirmar=true). Excluir lan\xE7amentos n\xE3o \xE9 poss\xEDvel por aqui: oriente o usu\xE1rio a fazer no app. Se faltar informa\xE7\xE3o (forma de pagamento, cart\xE3o, conta, categoria), pergunte em vez de supor.";
 var texto = (t) => ({ content: [{ type: "text", text: t }] });
 var erro = (t) => ({ content: [{ type: "text", text: t }], isError: true });
 async function executar(fn) {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ErroValidacao) return erro(`N\xE3o foi poss\xEDvel lan\xE7ar: ${e.message}`);
+    if (e instanceof ErroValidacao) return erro(`N\xE3o foi poss\xEDvel concluir: ${e.message}`);
     console.error("[pocketwise-mcp]", e);
     return erro(e instanceof Error ? e.message : String(e));
   }
@@ -897,7 +1068,7 @@ function registrarFerramentas(server, obterSessao) {
       const fam = await familiaAtiva(sessao);
       const ctx = await carregarContexto(sessao.sb, fam.familyId);
       const hoje = hojeBrasil();
-      const inicio = args.data_inicio ?? format8(subDays(/* @__PURE__ */ new Date(`${hoje}T00:00:00`), 30), "yyyy-MM-dd");
+      const inicio = args.data_inicio ?? format9(subDays(/* @__PURE__ */ new Date(`${hoje}T00:00:00`), 30), "yyyy-MM-dd");
       const fim = args.data_fim ?? `${Number(hoje.slice(0, 4)) + 1}${hoje.slice(4)}`;
       let q = sessao.sb.from("lancamentos").select("*").eq("family_id", fam.familyId).gte("data", inicio).lte("data", fim).order("data", { ascending: false }).limit(args.limite ?? 50);
       if (args.tipo) q = q.eq("tipo", args.tipo);
@@ -1015,6 +1186,65 @@ IDs: ${criados.map((c) => c.id).join(", ")}`
     })
   );
   server.registerTool(
+    "pocketwise_editar_lancamento",
+    {
+      title: "Editar lan\xE7amento",
+      description: 'Ajusta UM lan\xE7amento existente (pegue o id em pocketwise_buscar_lancamentos). DUAS ETAPAS: sem confirmar=true s\xF3 devolve a pr\xE9via (antes \u2192 depois, efeito no saldo); mostre ao usu\xE1rio e chame de novo com confirmar=true. Informe s\xF3 os campos que mudam. Uso t\xEDpico: lan\xE7amento pendente que foi pago com valor diferente \u2192 valor + status "pago". Mudar a data de compra no cr\xE9dito recalcula a fatura. Em parcelas/recorr\xEAncias altera s\xF3 o lan\xE7amento escolhido. N\xE3o muda tipo, forma de pagamento, cart\xE3o nem n\xBA de parcelas, e n\xE3o exclui \u2014 isso \xE9 feito no app.',
+      inputSchema: {
+        id: z.string().uuid().describe("id do lan\xE7amento (de pocketwise_buscar_lancamentos)"),
+        valor: z.number().positive().optional().describe("Novo valor em R$"),
+        valor_original: z.number().positive().optional().describe("S\xF3 para lan\xE7amento em moeda estrangeira: novo valor na moeda (R$ recalculado pela cota\xE7\xE3o)"),
+        status: z.enum(STATUS).optional(),
+        data: z.string().optional().describe("Nova data AAAA-MM-DD"),
+        observacao: z.string().optional().describe("Nova descri\xE7\xE3o"),
+        categoria: z.string().optional().describe("Nova categoria (nome ou id; pode ser uma subcategoria)"),
+        subcategoria: z.string().optional(),
+        conta: z.string().optional().describe("Nova conta (n\xE3o se aplica a cr\xE9dito)"),
+        portador: z.string().optional().describe("Novo portador do cart\xE3o (s\xF3 cr\xE9dito)"),
+        tags: z.array(z.string()).optional().describe("Substitui a lista de tags"),
+        confirmar: z.boolean().optional().describe("true = grava. Omitido/false = s\xF3 pr\xE9via.")
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
+    },
+    (args) => executar(async () => {
+      const { id, confirmar, ...pedido } = args;
+      const sessao = await obterSessao();
+      const fam = await familiaAtiva(sessao);
+      const { data: achado, error: errBusca } = await sessao.sb.from("lancamentos").select("*").eq("family_id", fam.familyId).eq("id", id).maybeSingle();
+      if (errBusca) throw new Error(`Erro ao buscar o lan\xE7amento: ${errBusca.message}`);
+      if (!achado) {
+        return erro(`Lan\xE7amento ${id} n\xE3o encontrado na fam\xEDlia ${fam.nome}. Use pocketwise_buscar_lancamentos para achar o id.`);
+      }
+      const atual = achado;
+      const ctx = await carregarContexto(sessao.sb, fam.familyId);
+      const plano = planejarEdicao(atual, pedido, ctx);
+      const cabecalho = `Lan\xE7amento: [${atual.tipo}] ${descreverLancamento(atual)} \xB7 status ${atual.status}`;
+      if (!confirmar) {
+        return texto(
+          `PR\xC9VIA (nada foi gravado) \u2014 fam\xEDlia ${fam.nome}
+
+${cabecalho}
+
+${descreverEdicao(plano)}
+
+Para gravar, chame novamente com confirmar=true.`
+        );
+      }
+      const { data, error } = await sessao.sb.from("lancamentos").update(plano.mudancas).eq("family_id", fam.familyId).eq("id", id).select().maybeSingle();
+      if (error) throw new Error(`Erro ao gravar: ${error.message}`);
+      if (!data) throw new Error("Nada foi alterado (sem permiss\xE3o para editar este lan\xE7amento).");
+      return texto(
+        `\u2705 Lan\xE7amento atualizado na fam\xEDlia ${fam.nome}.
+
+${cabecalho}
+
+${descreverEdicao(plano)}
+
+Agora: [${data.tipo}] ${descreverLancamento(data)} \xB7 status ${data.status}`
+      );
+    })
+  );
+  server.registerTool(
     "pocketwise_resumo_mes",
     {
       title: "Resumo do m\xEAs",
@@ -1068,7 +1298,7 @@ ${formatarEvolucao(evolucaoMensal(lancs, ctx, meses))}`);
       const fam = await familiaAtiva(sessao);
       const ctx = await carregarContexto(sessao.sb, fam.familyId);
       const abertos = await creditoEmAberto(sessao.sb, fam.familyId);
-      const hoje = parseISO6(hojeBrasil());
+      const hoje = parseISO7(hojeBrasil());
       return texto(`Fam\xEDlia ${fam.nome}
 
 ${formatarFaturas(faturasCartoes(abertos, ctx.cartoes, hoje))}`);

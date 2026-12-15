@@ -17,6 +17,7 @@ import {
   lancamentosDoPeriodo,
   type Sessao,
 } from './dados'
+import { descreverEdicao, planejarEdicao, type LancamentoAtual, type PedidoEdicao } from './edicao'
 import {
   ErroValidacao,
   FORMAS_PAGAMENTO,
@@ -55,6 +56,9 @@ export const INSTRUCOES_SERVIDOR =
   'Antes de lançar, use pocketwise_contexto para conhecer categorias, cartões (com portadores) e contas. ' +
   'pocketwise_criar_lancamento funciona em duas etapas: primeiro chame SEM confirmar para obter a prévia, ' +
   'mostre-a ao usuário e só então chame com confirmar=true. Nunca confirme possíveis duplicados sem o usuário pedir. ' +
+  'Para ajustar um lançamento (ex.: valor real ao marcar como pago), ache o id com pocketwise_buscar_lancamentos e use ' +
+  'pocketwise_editar_lancamento, também em duas etapas (prévia → confirmar=true). Excluir lançamentos não é possível por aqui: ' +
+  'oriente o usuário a fazer no app. ' +
   'Se faltar informação (forma de pagamento, cartão, conta, categoria), pergunte em vez de supor.'
 
 // ---------------------------------------------------------------------------
@@ -68,7 +72,7 @@ async function executar(fn: () => Promise<ReturnType<typeof texto>>) {
   try {
     return await fn()
   } catch (e) {
-    if (e instanceof ErroValidacao) return erro(`Não foi possível lançar: ${e.message}`)
+    if (e instanceof ErroValidacao) return erro(`Não foi possível concluir: ${e.message}`)
     console.error('[pocketwise-mcp]', e)
     return erro(e instanceof Error ? e.message : String(e))
   }
@@ -327,6 +331,82 @@ export function registrarFerramentas(server: McpServer, obterSessao: ObterSessao
       })
   )
 
+
+  server.registerTool(
+    'pocketwise_editar_lancamento',
+    {
+      title: 'Editar lançamento',
+      description:
+        'Ajusta UM lançamento existente (pegue o id em pocketwise_buscar_lancamentos). DUAS ETAPAS: sem confirmar=true só ' +
+        'devolve a prévia (antes → depois, efeito no saldo); mostre ao usuário e chame de novo com confirmar=true. ' +
+        'Informe só os campos que mudam. Uso típico: lançamento pendente que foi pago com valor diferente → valor + status "pago". ' +
+        'Mudar a data de compra no crédito recalcula a fatura. Em parcelas/recorrências altera só o lançamento escolhido. ' +
+        'Não muda tipo, forma de pagamento, cartão nem nº de parcelas, e não exclui — isso é feito no app.',
+      inputSchema: {
+        id: z.string().uuid().describe('id do lançamento (de pocketwise_buscar_lancamentos)'),
+        valor: z.number().positive().optional().describe('Novo valor em R$'),
+        valor_original: z
+          .number()
+          .positive()
+          .optional()
+          .describe('Só para lançamento em moeda estrangeira: novo valor na moeda (R$ recalculado pela cotação)'),
+        status: z.enum(STATUS as [string, ...string[]]).optional(),
+        data: z.string().optional().describe('Nova data AAAA-MM-DD'),
+        observacao: z.string().optional().describe('Nova descrição'),
+        categoria: z.string().optional().describe('Nova categoria (nome ou id; pode ser uma subcategoria)'),
+        subcategoria: z.string().optional(),
+        conta: z.string().optional().describe('Nova conta (não se aplica a crédito)'),
+        portador: z.string().optional().describe('Novo portador do cartão (só crédito)'),
+        tags: z.array(z.string()).optional().describe('Substitui a lista de tags'),
+        confirmar: z.boolean().optional().describe('true = grava. Omitido/false = só prévia.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    (args) =>
+      executar(async () => {
+        const { id, confirmar, ...pedido } = args
+        const sessao = await obterSessao()
+        const fam = await familiaAtiva(sessao)
+
+        const { data: achado, error: errBusca } = await sessao.sb
+          .from('lancamentos')
+          .select('*')
+          .eq('family_id', fam.familyId)
+          .eq('id', id)
+          .maybeSingle()
+        if (errBusca) throw new Error(`Erro ao buscar o lançamento: ${errBusca.message}`)
+        if (!achado) {
+          return erro(`Lançamento ${id} não encontrado na família ${fam.nome}. Use pocketwise_buscar_lancamentos para achar o id.`)
+        }
+        const atual = achado as Lancamento
+
+        const ctx = await carregarContexto(sessao.sb, fam.familyId)
+        const plano = planejarEdicao(atual as LancamentoAtual, pedido as PedidoEdicao, ctx)
+        const cabecalho = `Lançamento: [${atual.tipo}] ${descreverLancamento(atual)} · status ${atual.status}`
+
+        if (!confirmar) {
+          return texto(
+            `PRÉVIA (nada foi gravado) — família ${fam.nome}\n\n${cabecalho}\n\n${descreverEdicao(plano)}\n\n` +
+              'Para gravar, chame novamente com confirmar=true.'
+          )
+        }
+
+        const { data, error } = await sessao.sb
+          .from('lancamentos')
+          .update(plano.mudancas)
+          .eq('family_id', fam.familyId)
+          .eq('id', id)
+          .select()
+          .maybeSingle()
+        if (error) throw new Error(`Erro ao gravar: ${error.message}`)
+        if (!data) throw new Error('Nada foi alterado (sem permissão para editar este lançamento).')
+
+        return texto(
+          `✅ Lançamento atualizado na família ${fam.nome}.\n\n${cabecalho}\n\n${descreverEdicao(plano)}\n\n` +
+            `Agora: [${(data as Lancamento).tipo}] ${descreverLancamento(data as Lancamento)} · status ${(data as Lancamento).status}`
+        )
+      })
+  )
 
   // ---------------------------------------------------------------------
   // Consultas para análise financeira

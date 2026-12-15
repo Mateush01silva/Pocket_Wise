@@ -171,12 +171,12 @@ export function OAuthConsent() {
         </div>
         <div className="flex gap-3 items-start">
           <PlusCircle className="w-4 h-4 mt-0.5 text-emerald-400 shrink-0" />
-          <span className="text-gray-300">Criar lançamentos, sempre mostrando uma prévia e pedindo sua confirmação</span>
+          <span className="text-gray-300">Criar e ajustar lançamentos (valor, status, data, categoria…), sempre mostrando uma prévia e pedindo sua confirmação</span>
         </div>
         <div className="flex gap-3 items-start">
           <ShieldCheck className="w-4 h-4 mt-0.5 text-amber-400 shrink-0" />
           <span className="text-gray-300">
-            Não pode editar nem excluir nada. Você pode revogar o acesso quando quiser em Configurações.
+            Não pode excluir nada. Você pode revogar o acesso quando quiser em Configurações.
           </span>
         </div>
       </div>
