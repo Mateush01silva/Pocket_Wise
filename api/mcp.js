@@ -345,9 +345,9 @@ function validarData(data) {
   }
 }
 function resolverCategoria(pedido, ctx) {
-  const doTipo = ctx.categorias.filter((c) => c.tipo === pedido.tipo);
-  const principais = doTipo.filter((c) => !c.categoria_pai_id);
-  const subs = doTipo.filter((c) => c.categoria_pai_id);
+  const principais = ctx.categorias.filter((c) => c.tipo === pedido.tipo && !c.categoria_pai_id);
+  const idsPrincipais = new Set(principais.map((c) => c.id));
+  const subs = ctx.categorias.filter((c) => c.categoria_pai_id && idsPrincipais.has(c.categoria_pai_id));
   let categoria;
   let subcategoria = null;
   try {

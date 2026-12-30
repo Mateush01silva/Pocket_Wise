@@ -221,3 +221,34 @@ test('statusPadraoLancamento (app): crédito projetado; demais pela data', () =>
   assert.equal(statusPadraoLancamento('boleto', '2026-12-16', HOJE), 'pendente')
   assert.equal(statusPadraoLancamento('dinheiro', '2026-01-01', HOJE), 'pago')
 })
+
+test('subcategoria vale pelo tipo do pai, mesmo com `tipo` próprio divergente', () => {
+  const sub = (id: string, nome: string, tipo: 'despesa' | 'receita', pai: string) => ({ id, nome, tipo, categoria_pai_id: pai })
+  const ruim: Contexto = {
+    ...ctx,
+    categorias: [
+      ...ctx.categorias,
+      sub('sub-clt', 'Salário CLT - Estéfany', 'despesa', 'cat-sal'),
+      // mesmo nome sob pais de tipos diferentes, ambos gravados como "despesa"
+      { id: 'out-d', nome: 'Outros', tipo: 'despesa', categoria_pai_id: null },
+      { id: 'out-r', nome: 'Outros', tipo: 'receita', categoria_pai_id: null },
+      sub('pres-d', 'Presentes', 'despesa', 'out-d'),
+      sub('pres-r', 'Presentes', 'despesa', 'out-r'),
+    ],
+  }
+  const resolve = (tipo: 'despesa' | 'receita', categoria: string, subcategoria?: string) => {
+    const l = planejarLancamento(
+      { tipo, categoria, subcategoria, data: HOJE, forma_pagamento: 'pix', conta: 'Itaú', valor: 50 },
+      ruim,
+      HOJE,
+      id
+    ).linhas[0]
+    return [l.categoria_id, l.subcategoria_id]
+  }
+  assert.deepEqual(resolve('receita', 'Salário', 'Salário CLT - Estéfany'), ['cat-sal', 'sub-clt'])
+  assert.deepEqual(resolve('receita', 'salario clt - estefany'), ['cat-sal', 'sub-clt'])
+  assert.deepEqual(resolve('despesa', 'Presentes'), ['out-d', 'pres-d'])
+  assert.deepEqual(resolve('receita', 'Presentes'), ['out-r', 'pres-r'])
+  // e não vaza para o outro tipo
+  assert.throws(() => resolve('despesa', 'Salário CLT - Estéfany'), ErroValidacao)
+})
