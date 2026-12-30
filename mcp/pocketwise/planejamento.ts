@@ -184,9 +184,12 @@ export function resolverCategoria(
   pedido: Pick<PedidoLancamento, 'tipo' | 'categoria' | 'subcategoria'>,
   ctx: Contexto
 ): { categoria: CategoriaCtx; subcategoria: CategoriaCtx | null } {
-  const doTipo = ctx.categorias.filter((c) => c.tipo === pedido.tipo)
-  const principais = doTipo.filter((c) => !c.categoria_pai_id)
-  const subs = doTipo.filter((c) => c.categoria_pai_id)
+  const principais = ctx.categorias.filter((c) => c.tipo === pedido.tipo && !c.categoria_pai_id)
+  // O tipo de uma subcategoria é o da categoria-pai (como no app, que as filtra
+  // só pelo pai). O campo `tipo` da própria subcategoria não é confiável: há
+  // registros gravados como "despesa" sob pais de receita.
+  const idsPrincipais = new Set(principais.map((c) => c.id))
+  const subs = ctx.categorias.filter((c) => c.categoria_pai_id && idsPrincipais.has(c.categoria_pai_id))
 
   let categoria: CategoriaCtx
   let subcategoria: CategoriaCtx | null = null

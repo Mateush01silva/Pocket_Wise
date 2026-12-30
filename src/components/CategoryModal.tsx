@@ -81,7 +81,8 @@ export function CategoryModal({ isOpen, onClose, categoria, categoriaPaiIdInicia
     if (categoria) {
       setFormData({
         nome: categoria.nome,
-        tipo: categoria.tipo,
+        // Subcategoria sempre tem o tipo da categoria pai
+        tipo: categorias.find((c) => c.id === categoria.categoria_pai_id)?.tipo ?? categoria.tipo,
         cor: categoria.cor || CORES_DISPONIVEIS[0],
         icone: categoria.icone || EMOJI_DEFAULT,
         categoria_pai_id: categoria.categoria_pai_id || null,
@@ -91,7 +92,7 @@ export function CategoryModal({ isOpen, onClose, categoria, categoriaPaiIdInicia
     } else {
       setFormData({
         nome: '',
-        tipo: 'despesa',
+        tipo: categorias.find((c) => c.id === categoriaPaiIdInicial)?.tipo ?? 'despesa',
         cor: CORES_DISPONIVEIS[0],
         icone: EMOJI_DEFAULT,
         categoria_pai_id: categoriaPaiIdInicial || null, // Pré-selecionar se fornecido
@@ -99,6 +100,8 @@ export function CategoryModal({ isOpen, onClose, categoria, categoriaPaiIdInicia
         despesa_fixa: false,
       })
     }
+    // `categorias` fica fora de propósito: um refetch não deve apagar o que foi digitado
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categoria, categoriaPaiIdInicial])
 
   // Atualizar emoji ao mudar tipo se o emoji atual não estiver na lista do novo tipo
@@ -234,7 +237,8 @@ export function CategoryModal({ isOpen, onClose, categoria, categoriaPaiIdInicia
           <Select
             value={formData.tipo}
             onChange={(e) =>
-              setFormData({ ...formData, tipo: e.target.value as TransactionType })
+              // Trocar o tipo desfaz o vínculo com um pai do outro tipo
+              setFormData({ ...formData, tipo: e.target.value as TransactionType, categoria_pai_id: null })
             }
             options={[
               { value: 'despesa', label: 'Despesa' },

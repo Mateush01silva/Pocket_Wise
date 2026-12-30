@@ -211,3 +211,19 @@ test('grupo: categoria para todas as parcelas do cartão', () => {
   assert.deepEqual(p.mudancas, { categoria_id: 'cat-casa', subcategoria_id: null })
   assert.ok(p.avisos.some((a) => a.includes('parcelas 1 a 3 de 3')))
 })
+
+test('edição aceita subcategoria de receita gravada com tipo divergente', () => {
+  const comSub: typeof ctx = {
+    ...ctx,
+    categorias: [
+      ...ctx.categorias,
+      { id: 'cat-sal-x', nome: 'Proventos', tipo: 'receita', categoria_pai_id: null },
+      { id: 'sub-clt', nome: 'CLT', tipo: 'despesa', categoria_pai_id: 'cat-sal-x' },
+    ],
+  }
+  const receita: LancamentoAtual = { ...base, tipo: 'receita', categoria_id: 'cat-sal-x' }
+  const esperado = { subcategoria_id: 'sub-clt' }
+  for (const pedido of [{ subcategoria: 'CLT' }, { categoria: 'CLT' }, { categoria: 'Proventos', subcategoria: 'CLT' }]) {
+    assert.equal(planejarEdicao(receita, pedido, comSub).mudancas.subcategoria_id, esperado.subcategoria_id)
+  }
+})
